@@ -36,7 +36,8 @@
  * simulator and the host tests can walk the whole flow. The simulation fails
  * on PIN 00000000 and on the code "fail" to exercise the error path, and a
  * session with an address ending in ".99" emits a login-PIN request mid-handshake;
- * one ending in ".98" is never reached on the local network (an unreachable quit).
+ * one ending in ".98" is never reached on the local network (an unreachable quit);
+ * one ending in ".96" meets a TV that refuses its video decoder (a media_refused quit).
  */
 #ifndef HOTARU_SESSION_H
 #define HOTARU_SESSION_H
@@ -62,9 +63,13 @@ typedef struct {
     int progress;
     uint8_t rumble_left, rumble_right;
     char reason[128];
-    bool unreachable; /* QUIT of a local-network session that did not start a session on this network
-                       * (no answer, or the console answered and refused): it may be elsewhere, so
-                       * PSN is worth a try */
+    bool unreachable;   /* QUIT of a local-network session that did not start a session on this network
+                         * (no answer, or the console answered and refused): it may be elsewhere, so
+                         * PSN is worth a try */
+    bool media_refused; /* QUIT before the console was asked: the TV refused its video decoder (media/ndl.h
+                         * NDL_OPEN_REFUSED), so no picture could show. The TV, not the console or the route:
+                         * PSN and a restart's retries would meet the same refusal, so it is never set with
+                         * unreachable (the console's refusal). reason is SESSION_MEDIA_REFUSED_WHY */
 } session_event_t;
 
 /* session_pad_t.buttons bits: the canonical PS button layout, the same values as
@@ -102,6 +107,10 @@ bool session_available(void); /* true when the real libchiaki backend is linked 
  * (see media/ndl.h). The app pairs it with its own line saying what the condition is. */
 #define SESSION_MEDIA_WHY "Hotaru needs webOS 4 or newer"
 
+/* The reason a media_refused quit carries. A webOS 4 TV kept the video plane of runs that crashed inside its
+ * media library until it was unplugged (Quick Start+ turns the remote's off into standby, which does not count). */
+#define SESSION_MEDIA_REFUSED_WHY "Unplug the TV for a minute, then try again"
+
 /* "" when this TV can play a stream, else SESSION_MEDIA_WHY. The real backend asks the TV's media
  * library; the simulation answers SESSION_MEDIA_WHY while HOTARU_SIM_NO_MEDIA is set, so the host
  * tests can walk the refusal. */
@@ -112,7 +121,8 @@ const char *session_media_reason(void);
  * HOTARU_SIM_H264_ONLY, so the host tests can walk the setting that follows it. */
 bool session_media_h264_only(void);
 /* start a session: LAN when the host has an address, else over PSN (an async holepunch
- * connect when via_psn; progress/quit arrive through session_poll) */
+ * connect when via_psn; progress/quit arrive through session_poll). A TV that refuses its video
+ * decoder ends the attempt the same way on both routes: true here, then a media_refused quit */
 bool session_start(const config_host_t *host, const stream_settings_t *stream);
 void session_stop(void);
 bool session_poll(session_event_t *out);        /* main thread: next queued event, if any */

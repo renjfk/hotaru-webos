@@ -33,6 +33,7 @@
 #define CONN_ERROR_WHAT 64                          /* "Could not connect", and the like */
 #define CONN_ERROR_WHY  128                         /* one clause, as the console or the TV put it */
 #define STREAM_BLOCKED  "This TV cannot play video" /* the state a TV with no media API at all shows */
+#define MEDIA_REFUSED   "The TV did not give Hotaru its video decoder" /* a media_refused quit's what */
 
 /* app forwards input_pad_t to session_pad_t field by field and copies the button
  * bitmask; the two canonical layouts must stay identical */
@@ -1137,6 +1138,18 @@ static void session_ev(const session_event_t *ev) {
             if (config_get()->input.rumble) input_rumble(ev->rumble_left, ev->rumble_right);
             break;
         case SESSION_EV_QUIT:
+            /* the TV refused its video decoder: neither retrying a restart nor PSN gets past the TV */
+            if (ev->media_refused) {
+                g_restart_tries = 0;
+                if (g_conn == CONN_IDLE) break;
+                session_stop();
+                input_rumble(0, 0);
+                g_login_pin = false;
+                conn_fail(MEDIA_REFUSED, ev->reason);
+                set_conn(CONN_IDLE);
+                log_event(LOG_ERR, "STREAM", "%s: %s", MEDIA_REFUSED, ev->reason);
+                break;
+            }
             if (g_conn == CONN_CONNECTING && g_restart_tries > 1) {
                 /* a restart the console refused (usually: the old session is still in use) */
                 session_stop();

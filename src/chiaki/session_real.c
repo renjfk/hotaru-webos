@@ -275,9 +275,11 @@ static void opus_frame_cb(int16_t *buf, size_t samples_count, void *user) {
 }
 
 /* the feeders, the decoder and NDL for one session; the libchiaki callbacks below fall back to
- * running the work inline if a feeder could not be started */
-static void media_begin(const stream_settings_t *stream) {
-    ndl_open(stream); /* best effort: real on the TV, a stub otherwise */
+ * running the work inline if a feeder could not be started. false when the TV refused its video
+ * decoder: nothing is started then (ndl_open() left nothing open), since no picture could show */
+static bool media_begin(const stream_settings_t *stream) {
+    /* anything but a refusal is best effort: the stub in a build without NDL, a v2 load that failed */
+    if (ndl_open(stream) == NDL_OPEN_REFUSED) return false;
     chiaki_opus_decoder_init(&g_opus, &g_log);
     chiaki_opus_decoder_set_cb(&g_opus, opus_settings_cb, opus_frame_cb, NULL);
     chiaki_opus_decoder_get_sink(&g_opus, &g_opus_sink);
@@ -292,6 +294,7 @@ static void media_begin(const stream_settings_t *stream) {
     memset(&g_stats, 0, sizeof(g_stats));
     g_stats.vbuf_max = g_stats.abuf_max_ms = -1;
     if (g_lock) SDL_UnlockMutex(g_lock);
+    return true;
 }
 
 /* only once libchiaki's threads are joined: nothing may push any more */
@@ -480,9 +483,15 @@ static void fill_video_profile(ChiakiConnectInfo *info, const config_host_t *hos
     info->video_profile.codec = codec;
 }
 
-/* libchiaki startup shared by both paths: media, callbacks + chiaki_session_start */
-static bool session_begin(const stream_settings_t *stream) {
-    media_begin(stream);
+typedef enum { BEGIN_OK, BEGIN_FAILED, BEGIN_MEDIA_REFUSED } begin_t;
+
+/* libchiaki startup shared by both paths: media, callbacks + chiaki_session_start. Either failure
+ * leaves the session finalised */
+static begin_t session_begin(const stream_settings_t *stream) {
+    if (!media_begin(stream)) {
+        chiaki_session_fini(&g_session);
+        return BEGIN_MEDIA_REFUSED;
+    }
     ChiakiAudioSink sink = { .user = NULL, .header_cb = audio_header_cb, .frame_cb = audio_frame_cb };
     chiaki_session_set_audio_sink(&g_session, &sink);
     chiaki_session_set_event_cb(&g_session, session_event_cb, NULL);
@@ -492,9 +501,17 @@ static bool session_begin(const stream_settings_t *stream) {
         log_event(LOG_ERR, "NET", "chiaki_session_start failed: %s", chiaki_error_string(err));
         chiaki_session_fini(&g_session);
         media_end();
-        return false;
+        return BEGIN_FAILED;
     }
-    return true;
+    return BEGIN_OK;
+}
+
+/* the TV refused its video decoder: end the attempt as a quit the app tells apart (session.h),
+ * the same on both routes since PSN reaches this point on its own thread */
+static void media_refused_quit(void) {
+    session_event_t ev = { .type = SESSION_EV_QUIT, .media_refused = true };
+    snprintf(ev.reason, sizeof(ev.reason), "%s", SESSION_MEDIA_REFUSED_WHY);
+    sess_push(&ev);
 }
 
 static bool session_start_lan(const config_host_t *host, const stream_settings_t *stream) {
@@ -519,7 +536,12 @@ static bool session_start_lan(const config_host_t *host, const stream_settings_t
         log_event(LOG_ERR, "NET", "chiaki_session_init failed: %s", chiaki_error_string(err));
         return false;
     }
-    if (!session_begin(stream)) return false;
+    begin_t begun = session_begin(stream);
+    if (begun == BEGIN_MEDIA_REFUSED) { /* true, not a failed start (that would go over PSN): the quit says why */
+        media_refused_quit();
+        return true;
+    }
+    if (begun != BEGIN_OK) return false;
 
     g_host = *host;
     g_host.nickname[sizeof(g_host.nickname) - 1] = '\0';
@@ -624,7 +646,12 @@ static int psn_conn_thread(void *data) {
         conn_failf("Could not initialise the session (%s)", chiaki_error_string(err));
         goto done;
     }
-    if (!session_begin(&job->stream)) {
+    begin_t begun = session_begin(&job->stream);
+    if (begun == BEGIN_MEDIA_REFUSED) {
+        media_refused_quit();
+        goto done;
+    }
+    if (begun != BEGIN_OK) {
         conn_failf("The console did not start the session");
         goto done;
     }
