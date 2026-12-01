@@ -2015,6 +2015,18 @@ int main(int argc, char **argv) {
     pad_ev(EV_ABS, ABS_MT_TRACKING_ID, -1);
     pump(80);
     expect(touch_on && touch_off, "touches reach the console unless Settings > Controller > Touchpad is off");
+    /* a pad lost mid-stream: libchiaki resends the last state, so what was held is released on the console */
+    pad_ev(EV_KEY, 0x131, 1); /* Cross */
+    pump(80);
+    bool held_before = session_last_pad()->buttons & SESSION_PAD_BTN_CROSS;
+    pad_unplug();
+    pump(80);
+    const session_pad_t *gone = session_last_pad();
+    expect(held_before && gone->buttons == 0 && gone->l2 == 0 && gone->left_x == 0 && !gone->motion,
+           "a pad lost mid-stream is sent released, so nothing stays held on the console");
+    pad_plug("event9");
+    for (int i = 0; i < 60 && input_pad_state() != PAD_ONLINE; i++) pump(100);
+    expect(input_pad_state() == PAD_ONLINE, "the pad comes back after it was lost mid-stream");
     expect(input_streaming() && !ui_overlay_open() && app_selected() == sel_streaming &&
                app_conn_state() == CONN_STREAMING,
            "streaming: the pad's keys do not reach the UI");

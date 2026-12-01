@@ -256,7 +256,8 @@ static int g_mraw[6]; /* the last raw values */
 static bool g_mdirty;
 static uint32_t g_mts;
 static Uint32 g_motion_next_scan;
-static int g_motion_tries;
+static int g_motion_tries; /* looks left for it, as for the touchpad */
+#define MOTION_TRIES 5
 /* probe mode: the travel of each axis, read at grab, so a stick at full range logs a few lines and not hundreds */
 static int g_abs_span[ABS_CNT];
 static Uint32 g_pad_next_scan, g_pad_next_health;
@@ -446,15 +447,19 @@ static void motion_close(void) {
     g_pad.motion = false;
 }
 
-/* the pad's own motion node: the same name with " Motion Sensors", the same uniq when both have one */
-static bool motion_open(const char *pad_path, int pad_fd, const char *pad_name) {
+/* a node the pad's driver adds next to it: the pad's name with `suffix` (" Touchpad", " Motion Sensors"), the same
+ * uniq when both have one, and the ABS bits it must have (bit_b < 0: one bit is enough). Opened non-blocking; its
+ * fd, or -1, with its path and name for the log */
+static int sibling_open(const char *pad_path, int pad_fd, const char *pad_name, const char *suffix, int bit_a,
+                        int bit_b, char *path_out, size_t path_cap, char *name_out, size_t name_cap) {
     char want[200], uniq[64] = { 0 };
-    snprintf(want, sizeof(want), "%s Motion Sensors", pad_name);
+    snprintf(want, sizeof(want), "%s%s", pad_name, suffix);
     bool have_uniq = ioctl(pad_fd, EVIOCGUNIQ(sizeof(uniq) - 1), uniq) >= 0 && uniq[0];
     DIR *d = opendir(INPUT_DIR);
-    if (!d) return false;
+    if (!d) return -1;
+    int found = -1;
     struct dirent *e;
-    while (g_motion_fd < 0 && (e = readdir(d))) {
+    while (found < 0 && (e = readdir(d))) {
         if (strncmp(e->d_name, "event", 5) != 0) continue;
         char path[300]; /* INPUT_DIR + d_name (up to 255) */
         snprintf(path, sizeof(path), "%s/%s", INPUT_DIR, e->d_name);
@@ -466,24 +471,37 @@ static bool motion_open(const char *pad_path, int pad_fd, const char *pad_name) 
         unsigned char abs[(ABS_CNT + 7) / 8] = { 0 };
         bool mine = !strcmp(name, want) &&
                     (!have_uniq || (ioctl(fd, EVIOCGUNIQ(sizeof(u) - 1), u) >= 0 && !strcmp(u, uniq))) &&
-                    ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) >= 0 && GETBIT(abs, ABS_RX) && GETBIT(abs, ABS_X);
+                    ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) >= 0 && GETBIT(abs, bit_a) &&
+                    (bit_b < 0 || GETBIT(abs, bit_b));
         if (!mine) {
             close(fd);
             continue;
         }
-        for (int a = 0; a < 6; a++) { /* ABS_X..ABS_RZ are 0..5 */
-            struct input_absinfo ai;
-            g_mres[a] = a < 3 ? 8192 : 1024; /* hid-playstation's, when the node does not say */
-            if (ioctl(fd, EVIOCGABS(a), &ai) == 0 && ai.resolution > 0) g_mres[a] = ai.resolution;
-            g_mraw[a] = a == ABS_Y ? g_mres[a] : 0; /* at rest: 1 g down */
-        }
-        if (ioctl(fd, EVIOCGRAB, 1) < 0) log_msg("gamepad: motion %s grab FAILED: %s", path, strerror(errno));
-        g_motion_fd = fd;
-        g_mdirty = false;
-        log_msg("gamepad: motion %s \"%s\" (accel %d/g, gyro %d per degree/s)", path, name, g_mres[0], g_mres[3]);
+        found = fd;
+        snprintf(path_out, path_cap, "%s", path);
+        snprintf(name_out, name_cap, "%s", name);
     }
     closedir(d);
-    return g_motion_fd >= 0;
+    return found;
+}
+
+/* the pad's own motion node: accel on ABS_X/Y/Z and gyro on ABS_RX/RY/RZ */
+static bool motion_open(const char *pad_path, int pad_fd, const char *pad_name) {
+    char path[300], name[200];
+    int fd = sibling_open(pad_path, pad_fd, pad_name, " Motion Sensors", ABS_RX, ABS_X, path, sizeof(path), name,
+                          sizeof(name));
+    if (fd < 0) return false;
+    for (int a = 0; a < 6; a++) { /* ABS_X..ABS_RZ are 0..5 */
+        struct input_absinfo ai;
+        g_mres[a] = a < 3 ? 8192 : 1024; /* hid-playstation's, when the node does not say */
+        if (ioctl(fd, EVIOCGABS(a), &ai) == 0 && ai.resolution > 0) g_mres[a] = ai.resolution;
+        g_mraw[a] = a == ABS_Y ? g_mres[a] : 0; /* at rest: 1 g down */
+    }
+    if (ioctl(fd, EVIOCGRAB, 1) < 0) log_msg("gamepad: motion %s grab FAILED: %s", path, strerror(errno));
+    g_motion_fd = fd;
+    g_mdirty = false;
+    log_msg("gamepad: motion %s \"%s\" (accel %d/g, gyro %d per degree/s)", path, name, g_mres[0], g_mres[3]);
+    return true;
 }
 
 static void touch_close(void) {
@@ -495,47 +513,26 @@ static void touch_close(void) {
 
 /* the pad's own touchpad node: the same name with " Touchpad", the same uniq when both have one */
 static bool touch_open(const char *pad_path, int pad_fd, const char *pad_name) {
-    char want[200], uniq[64] = { 0 };
-    snprintf(want, sizeof(want), "%s Touchpad", pad_name);
-    bool have_uniq = ioctl(pad_fd, EVIOCGUNIQ(sizeof(uniq) - 1), uniq) >= 0 && uniq[0];
-    DIR *d = opendir(INPUT_DIR);
-    if (!d) return false;
-    struct dirent *e;
-    while (g_touch_fd < 0 && (e = readdir(d))) {
-        if (strncmp(e->d_name, "event", 5) != 0) continue;
-        char path[300]; /* INPUT_DIR + d_name (up to 255) */
-        snprintf(path, sizeof(path), "%s/%s", INPUT_DIR, e->d_name);
-        if (!strcmp(path, pad_path)) continue;
-        int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0) continue;
-        char name[200] = { 0 }, u[64] = { 0 };
-        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
-        unsigned char abs[(ABS_CNT + 7) / 8] = { 0 };
-        bool mine = !strcmp(name, want) &&
-                    (!have_uniq || (ioctl(fd, EVIOCGUNIQ(sizeof(u) - 1), u) >= 0 && !strcmp(u, uniq))) &&
-                    ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) >= 0 && GETBIT(abs, ABS_MT_POSITION_X);
-        if (!mine) {
-            close(fd);
-            continue;
-        }
-        struct input_absinfo ai;
-        g_tx = (axis_t){ .min = 0, .max = 1919 }; /* hid-playstation's 1920 x 1080 when the node does not say */
-        g_ty = (axis_t){ .min = 0, .max = 1079 };
-        if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ai) == 0 && ai.maximum > ai.minimum) {
-            g_tx.min = ai.minimum;
-            g_tx.max = ai.maximum;
-        }
-        if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ai) == 0 && ai.maximum > ai.minimum) {
-            g_ty.min = ai.minimum;
-            g_ty.max = ai.maximum;
-        }
-        if (ioctl(fd, EVIOCGRAB, 1) < 0) log_msg("gamepad: touchpad %s grab FAILED: %s", path, strerror(errno));
-        g_touch_fd = fd;
-        g_touch_slot = 0;
-        log_msg("gamepad: touchpad %s \"%s\" (x %d..%d, y %d..%d)", path, name, g_tx.min, g_tx.max, g_ty.min, g_ty.max);
+    char path[300], name[200];
+    int fd = sibling_open(pad_path, pad_fd, pad_name, " Touchpad", ABS_MT_POSITION_X, -1, path, sizeof(path), name,
+                          sizeof(name));
+    if (fd < 0) return false;
+    struct input_absinfo ai;
+    g_tx = (axis_t){ .min = 0, .max = 1919 }; /* hid-playstation's 1920 x 1080 when the node does not say */
+    g_ty = (axis_t){ .min = 0, .max = 1079 };
+    if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ai) == 0 && ai.maximum > ai.minimum) {
+        g_tx.min = ai.minimum;
+        g_tx.max = ai.maximum;
     }
-    closedir(d);
-    return g_touch_fd >= 0;
+    if (ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ai) == 0 && ai.maximum > ai.minimum) {
+        g_ty.min = ai.minimum;
+        g_ty.max = ai.maximum;
+    }
+    if (ioctl(fd, EVIOCGRAB, 1) < 0) log_msg("gamepad: touchpad %s grab FAILED: %s", path, strerror(errno));
+    g_touch_fd = fd;
+    g_touch_slot = 0;
+    log_msg("gamepad: touchpad %s \"%s\" (x %d..%d, y %d..%d)", path, name, g_tx.min, g_tx.max, g_ty.min, g_ty.max);
+    return true;
 }
 
 /* every touch leaves here in one range, a PS5's 0..1919 x 0..1079 (chiaki-ng gui/src/streamsession.cpp),
@@ -645,7 +642,7 @@ bool gamepad_try_acquire(void) {
         motion_close();
         if (g_layout == LAYOUT_STD) motion_open(path, fd, name);
         g_motion_next_scan = SDL_GetTicks() + PAD_RESCAN_MS;
-        g_motion_tries = TOUCH_TRIES;
+        g_motion_tries = MOTION_TRIES;
         memset(g_abs_span, 0, sizeof(g_abs_span));
         for (int c = 0; c < ABS_CNT; c++) {
             struct input_absinfo ai;
@@ -931,7 +928,7 @@ static void motion_tick(Uint32 now) {
         log_msg("gamepad: motion lost: %s", n == 0 ? "end of stream" : strerror(errno));
         motion_close();
         g_motion_next_scan = now + PAD_RESCAN_MS;
-        g_motion_tries = TOUCH_TRIES;
+        g_motion_tries = MOTION_TRIES;
     }
 }
 
