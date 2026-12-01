@@ -91,19 +91,20 @@ static bool g_session_active;
 
 /* the pad's motion turned into an orientation, as chiaki-ng does for an evdev motion node (Setsu). The tracker
  * starts fresh whenever motion comes back: after a forward without it (the menu, a lost pad), after a session
- * ended, and when the samples jump (a count that went backwards or a gap over MOTION_GAP_US, as from a node that
- * was opened again or a stream that started later), so it never integrates one old sample over the gap. */
+ * ended, and when the count went backwards (a node that was opened again). A fresh start points straight ahead,
+ * so it is kept for those: a gap over MOTION_GAP_US in the same node's samples (a late forward) only moves the
+ * tracker's clock on, so one old sample is never integrated over the gap and the orientation does not jump. */
 #define MOTION_GAP_US 100000u
 static ChiakiOrientationTracker g_orient;
 static ChiakiAccelNewZero g_accel_zero;
 static uint32_t g_motion_seq, g_motion_ts;
 static bool g_motion_was;
 
-/* true when this sample cannot follow the last one the tracker took */
-static bool motion_jumped(const session_pad_t *pad) {
-    if (!g_motion_was) return true;
-    if (pad->motion_seq == g_motion_seq) return false; /* the same sample again: nothing new */
-    return (int32_t)(pad->motion_seq - g_motion_seq) < 0 || pad->motion_ts - g_motion_ts > MOTION_GAP_US;
+/* why this sample cannot follow the last one the tracker took, or NULL when it can */
+static const char *motion_jumped(const session_pad_t *pad) {
+    if (!g_motion_was) return "motion came back";
+    if (pad->motion_seq == g_motion_seq) return NULL; /* the same sample again: nothing new */
+    return (int32_t)(pad->motion_seq - g_motion_seq) < 0 ? "the sample count went back" : NULL;
 }
 
 static config_host_t g_host;
@@ -887,10 +888,14 @@ void session_set_pad(const session_pad_t *pad) {
         st.touch_id_next = 1;
     }
     if (pad->motion) {
-        if (motion_jumped(pad)) { /* a fresh start: no jump from an old orientation */
+        const char *why = motion_jumped(pad);
+        if (why) { /* a fresh start: no jump from an old orientation */
+            log_msg("motion: tracker starts fresh (%s)", why);
             chiaki_orientation_tracker_init(&g_orient);
             chiaki_accel_new_zero_set_inactive(&g_accel_zero, false);
             g_motion_seq = pad->motion_seq - 1;
+        } else if (pad->motion_seq != g_motion_seq && pad->motion_ts - g_motion_ts > MOTION_GAP_US) {
+            g_orient.timestamp = pad->motion_ts; /* a late forward: integrate nothing over the gap */
         }
         if (pad->motion_seq != g_motion_seq) {
             g_motion_seq = pad->motion_seq;

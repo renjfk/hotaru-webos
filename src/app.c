@@ -1191,6 +1191,7 @@ void app_tick(void) {
                 session_set_pad(&sp);
                 g_pad_live = true;
             } else if (g_pad_live) { /* the pad went: libchiaki resends the last state, so release all of it */
+                log_msg("stream: the pad went, sent released");
                 session_pad_t idle = { 0 };
                 session_set_pad(&idle);
                 g_pad_live = false;
