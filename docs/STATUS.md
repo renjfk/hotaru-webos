@@ -68,15 +68,16 @@ pad's level at `ps-controller-battery-<mac>`, which Home shows; its touchpad (to
 node, "<name> Touchpad" with the same uniq, which the app opens and grabs next to the pad (touches go out in a PS5's
 1919 x 1079, rescaled to 942 rows for a PS4): [dualsense-map-linux-observed.txt](dualsense-map-linux-observed.txt). Its
 motion sensors are one more node, "<name> Motion Sensors" (accel on `ABS_X`/`ABS_Y`/`ABS_Z` at 8192 per g, gyro on
-`ABS_RX`/`ABS_RY`/`ABS_RZ` at 1024 per degree/s, `MSC_TIMESTAMP` in µs), grabbed the same way; the latest report at each pad
-forward (about every 8 ms, so a report in between is overwritten) goes into libchiaki's orientation tracker, as
-chiaki-ng's Setsu does. The tracker starts fresh (straight ahead) once per stream, after the menu and when the
-pad comes back; the game sets its own origin from that ("Setting motion control origin" in the log), so a late
-forward only moves the tracker's clock on: a reset there turned the pad on screen away from the one in the hand. A DualShock 3 is the kernel hid-sony driver with its Sixaxis
-descriptor, a third layout: its own button order from 0x120, the D-pad as four buttons (no hat), the triggers as
-pressures on `ABS 0x30`/`0x31`, no force feedback (LG builds hid-sony without `CONFIG_SONY_FF`) and no touchpad, though
-its pressure axes carry `ABS_MT_*` names: [ds3-map-observed.txt](ds3-map-observed.txt). It is mapped from one probe log
-and a tester's pass with the PR #14 build on an OLED55C8PLA (webOS 4.4.3) pressed every control, which read itself.
+`ABS_RX`/`ABS_RY`/`ABS_RZ` at 1024 per degree/s, `MSC_TIMESTAMP` in µs), grabbed the same way; the latest report at
+each pad forward (about every 8 ms, so a report in between is overwritten) goes into libchiaki's orientation tracker,
+as chiaki-ng's Setsu does. The tracker starts fresh (straight ahead) once per stream, after the menu and when the pad
+comes back; the game sets its own origin from that ("Setting motion control origin" in the log), so a late forward only
+moves the tracker's clock on: a reset there turned the pad on screen away from the one in the hand. A DualShock 3 is
+the kernel hid-sony driver with its Sixaxis descriptor, a third layout: its own button order from 0x120, the D-pad as
+four buttons (no hat), the triggers as pressures on `ABS 0x30`/`0x31`, no force feedback (LG builds hid-sony without
+`CONFIG_SONY_FF`) and no touchpad, though its pressure axes carry `ABS_MT_*` names:
+[ds3-map-observed.txt](ds3-map-observed.txt). It is mapped from one probe log and a tester's pass with the PR #14 build
+on an OLED55C8PLA (webOS 4.4.3) pressed every control, which read itself.
 
 **Two controllers.** A DualShock 4 and a DualSense connect to the TV at the same time, as two uhid nodes; the app
 grabs one. Two players over Remote Play are not possible: the protocol has four controller slots (an index in each
