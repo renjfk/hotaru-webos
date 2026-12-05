@@ -29,6 +29,7 @@
 #include "net/avatar.h"
 #include "net/update.h"
 #include "platform/tv.h"
+#include "src/extra/libs/png/lodepng.h"
 #include "ui/art.h"
 #include "ui/controls.h"
 #include "ui/dialog.h"
@@ -650,19 +651,41 @@ static const unsigned char k_avatar_png[] = {
 
 /* the 2 x 2 PNG (its first n bytes) where the account's picture is kept, written as net/avatar.c
  * writes one: a new file renamed over the old */
-static void put_avatar(const uint8_t id[8], size_t n) {
+static void put_avatar_bytes(const uint8_t id[8], const unsigned char *png, size_t n) {
     char path[600], tmp[620];
     avatar_path(id, path, sizeof(path));
     snprintf(tmp, sizeof(tmp), "%s.new", path);
     FILE *f = fopen(tmp, "wb");
     if (!f) return;
-    fwrite(k_avatar_png, 1, n, f);
+    fwrite(png, 1, n, f);
     fclose(f);
     rename(tmp, path);
 }
 
+static void put_avatar(const uint8_t id[8], size_t n) { put_avatar_bytes(id, k_avatar_png, n); }
+
+/* a 2 x 2 PNG of one colour, transparent parts as asked: the disc rule's edge cases */
+static size_t avatar_png(unsigned char *out, size_t cap, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    unsigned char px[16];
+    for (int i = 0; i < 4; i++) {
+        px[i * 4] = r;
+        px[i * 4 + 1] = g;
+        px[i * 4 + 2] = b;
+        px[i * 4 + 3] = a;
+    }
+    unsigned char *png = NULL;
+    size_t len = 0;
+    if (lodepng_encode32(&png, &len, px, 2, 2) != 0 || len > cap) {
+        free(png);
+        return 0;
+    }
+    memcpy(out, png, len);
+    free(png);
+    return len;
+}
+
 /* the avatar pictures ctl_avatar_set() put in round avatars under o, whether each one's initials (its
- * other children) are hidden, and whether each is drawn as it is, its circle's size (not zoomed) */
+ * other children) are hidden, and whether each is drawn as it is, inside its circle (not zoomed) */
 static int count_avatars(lv_obj_t *o, bool *initials_shown, bool *zoomed) {
     int n = 0;
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
@@ -674,13 +697,27 @@ static int count_avatars(lv_obj_t *o, bool *initials_shown, bool *zoomed) {
                 if (sib != c && !lv_obj_has_flag(sib, LV_OBJ_FLAG_HIDDEN)) *initials_shown = true;
             }
             const lv_img_dsc_t *d = lv_img_get_src(c);
-            if (lv_img_get_zoom(c) != LV_IMG_ZOOM_NONE || !d || d->header.w != (uint32_t)lv_obj_get_width(o) ||
-                d->header.h != (uint32_t)lv_obj_get_height(o))
+            if (lv_img_get_zoom(c) != LV_IMG_ZOOM_NONE || !d || d->header.w > (uint32_t)lv_obj_get_width(o) ||
+                d->header.h > (uint32_t)lv_obj_get_height(o))
                 *zoomed = true;
         } else n += count_avatars(c, initials_shown, zoomed);
     }
     return n;
 }
+
+/* a round object of that side (an avatar's container, with or without a picture): the disc the UI painted */
+static lv_obj_t *find_circle(lv_obj_t *o, lv_coord_t side) {
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
+        lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
+        if (lv_obj_get_style_radius(c, 0) == LV_RADIUS_CIRCLE && lv_obj_get_width(c) == side &&
+            lv_obj_get_height(c) == side)
+            return c;
+        lv_obj_t *found = find_circle(c, side);
+        if (found) return found;
+    }
+    return NULL;
+}
+static uint32_t avatar_disc(lv_obj_t *circle) { return lv_color_to32(lv_obj_get_style_bg_color(circle, 0)); }
 
 /* net/avatar.c keeps each account's picture next to hotaru.conf and moves its generation on when one
  * arrives or goes; ui/art.c decodes a picture once for every round avatar: a kept picture shows
@@ -696,19 +733,47 @@ static void test_avatar(void) {
     expect(!strcmp(path, want), "an account's picture is kept next to hotaru.conf, named by its account id");
     put_avatar(kept, sizeof(k_avatar_png));
     put_avatar(broken, 20); /* cut short */
-    const lv_img_dsc_t *img = art_avatar(kept, ART_AVATAR_TILE);
+    /* the picture is made at 66% of its circle, so the whole square fits inside without its corners cut */
+    lv_coord_t fit_tile = (lv_coord_t)lroundf(ART_AVATAR_TILE * 0.66f);
+    const art_avatar_t *av = art_avatar(kept, ART_AVATAR_TILE);
+    const lv_img_dsc_t *img = av ? av->img : NULL;
     const uint8_t *px = img ? img->data : NULL;
     size_t low = img ? ((size_t)img->header.h - 1) * img->header.w * 4 : 0; /* the bottom-left pixel */
-    expect(img && px && img->header.w == ART_AVATAR_TILE && img->header.h == ART_AVATAR_TILE && px[2] == 0xff &&
+    expect(img && px && img->header.w == (uint32_t)fit_tile && img->header.h == (uint32_t)fit_tile && px[2] == 0xff &&
                px[0] == 0 && px[3] == 0xff && px[low] == 0xff && px[low + 2] == 0,
-           "a kept avatar shows without the network, scaled to its circle (LVGL's B, G, R, A: red on top, blue below)");
+           "a kept avatar shows without the network, fitted inside its circle (LVGL's B, G, R, A: red on top, blue "
+           "below)");
     bool each = true;
     for (size_t k = 0; k < sizeof(sides) / sizeof(sides[0]); k++) {
-        const lv_img_dsc_t *d = art_avatar(kept, sides[k]);
-        each = each && d && d->header.w == (uint32_t)sides[k] && d->header.h == (uint32_t)sides[k];
+        const art_avatar_t *d = art_avatar(kept, sides[k]);
+        lv_coord_t fit = (lv_coord_t)lroundf(sides[k] * 0.66f);
+        each = each && d && d->img->header.w == (uint32_t)fit && d->img->header.h == (uint32_t)fit;
     }
-    expect(each && art_avatar(kept, ART_AVATAR_TILE) == img && !art_avatar(kept, ART_AVATAR_TILE + 1),
+    /* the last side asked for was the summary, so this still reads the tile's if results do not alias */
+    expect(av && av->img->header.w == (uint32_t)fit_tile,
+           "asking for the other sides leaves an avatar's picture alone");
+    expect(each && art_avatar(kept, ART_AVATAR_TILE) == av && !art_avatar(kept, ART_AVATAR_TILE + 1),
            "the picture is scaled once to each round avatar's side, and to no other");
+    expect(av && av->disc_top == 0x570057 && av->disc_bottom == 0x2e002e,
+           "the disc takes the picture's colour (red and blue average to violet), in the theme's dark range");
+
+    /* the disc rule's edges: no hue stays neutral, a fully transparent picture keeps the initials' blue */
+    static const uint8_t grey[8] = { 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98 };
+    static const uint8_t black[8] = { 0xa1, 0x0b, 0, 0, 0, 0, 0, 1 };
+    static const uint8_t clear[8] = { 0xa2, 0x0c, 0, 0, 0, 0, 0, 2 };
+    unsigned char enc[4096];
+    size_t gl = avatar_png(enc, sizeof(enc), 0x80, 0x80, 0x80, 0xff);
+    put_avatar_bytes(grey, enc, gl);
+    size_t bl = avatar_png(enc, sizeof(enc), 0, 0, 0, 0xff);
+    put_avatar_bytes(black, enc, bl);
+    size_t cl = avatar_png(enc, sizeof(enc), 0x20, 0x40, 0x90, 0x00);
+    put_avatar_bytes(clear, enc, cl);
+    const art_avatar_t *ga = gl ? art_avatar(grey, ART_AVATAR_TILE) : NULL;
+    const art_avatar_t *ba = bl ? art_avatar(black, ART_AVATAR_TILE) : NULL;
+    const art_avatar_t *ca = cl ? art_avatar(clear, ART_AVATAR_TILE) : NULL;
+    expect(ga && ba && ca && ga->disc_top == 0x575757 && ga->disc_bottom == 0x2e2e2e && ba->disc_top == 0x575757 &&
+               ca->disc_top == COL_PSN && ca->disc_bottom == COL_PSN_DEEP,
+           "a grey or black picture gets a neutral dark disc; a transparent one keeps the initials' blue");
     expect(!art_avatar(broken, ART_AVATAR_TILE) && !art_avatar(none, ART_AVATAR_TILE),
            "a broken or missing picture leaves the initials");
 
@@ -717,13 +782,13 @@ static void test_avatar(void) {
     int at = config_psn_add_id(kept); /* signed in: its arrival is kept */
     avatar_fetch(kept, "token");      /* without libcurl: the kept file arrives as a fetched one would */
     bool arrived = avatar_poll();
-    expect(at >= 0 && arrived && avatar_generation() == gen + 1 && art_avatar(kept, ART_AVATAR_TILE) == img,
+    expect(at >= 0 && arrived && avatar_generation() == gen + 1 && art_avatar(kept, ART_AVATAR_TILE) == av,
            "an arriving avatar moves the generation on, and the same picture is not decoded again");
     put_avatar(kept, sizeof(k_avatar_png)); /* a new picture */
     avatar_fetch(kept, "token");
     avatar_poll();
-    const lv_img_dsc_t *again = art_avatar(kept, ART_AVATAR_TILE);
-    expect(again && again != img && avatar_generation() == gen + 2, "a new picture for the account is decoded again");
+    const art_avatar_t *again = art_avatar(kept, ART_AVATAR_TILE);
+    expect(again && again != av && avatar_generation() == gen + 2, "a new picture for the account is decoded again");
     config_psn_remove(at);
     avatar_forget(kept);
     expect(avatar_generation() == gen + 3 && !art_avatar(kept, ART_AVATAR_TILE) && access(path, F_OK) != 0,
@@ -1794,7 +1859,22 @@ int main(int argc, char **argv) {
         }
         expect(before == 0 && pics >= 3 && !initials_shown && row,
                "an arriving avatar replaces the initials on the account's tiles, the top bar and its Settings row");
-        expect(pics && !zoomed, "each round avatar shows a picture made at its size, drawn without zoom");
+        expect(pics && !zoomed, "each round avatar shows a picture made for its circle, drawn without zoom");
+        /* the summary card paints the disc from the picture; focusing an account without one takes the blue back */
+        const art_avatar_t *uiav = art_avatar(aid, ART_AVATAR_SUMMARY);
+        lv_obj_t *sum = find_circle(lv_scr_act(), ART_AVATAR_SUMMARY);
+        bool tinted = sum && uiav && avatar_disc(sum) == lv_color_to32(lv_color_hex(uiav->disc_top)) &&
+                      avatar_disc(sum) != lv_color_to32(lv_color_hex(COL_PSN));
+        key(SDLK_DOWN); /* the next account has no picture */
+        pump(300);
+        lv_obj_t *sum2 = find_circle(lv_scr_act(), ART_AVATAR_SUMMARY);
+        bool reset = sum2 && avatar_disc(sum2) == lv_color_to32(lv_color_hex(COL_PSN));
+        key(SDLK_UP);
+        pump(300);
+        lv_obj_t *sum3 = find_circle(lv_scr_act(), ART_AVATAR_SUMMARY);
+        bool back = sum3 && uiav && avatar_disc(sum3) == lv_color_to32(lv_color_hex(uiav->disc_top));
+        expect(tinted && reset && back,
+               "the summary paints the disc from its picture, and an account without one gets the initials' blue back");
         unlink(ap); /* the later steps run without it, as before */
     }
     key(SDLK_RETURN);

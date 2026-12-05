@@ -11,6 +11,7 @@
 
 #include "../log.h"
 #include "../net/avatar.h"
+#include "theme.h"
 #include "src/extra/libs/png/lodepng.h"
 
 #define CACHE_MAX       32
@@ -200,12 +201,18 @@ art_id_t art_pad(const char *pad_name) {
 static const lv_coord_t g_avatar_sides[] = { ART_AVATAR_TILE, ART_AVATAR_TOPBAR, ART_AVATAR_ROW, ART_AVATAR_SUMMARY };
 #define AVATAR_SIDES (sizeof(g_avatar_sides) / sizeof(g_avatar_sides[0]))
 
+/* the picture is made at this share of its circle and centred in it: a square this size fits inside the
+ * circle with its corners on the rim (1/sqrt(2) is exact), the margin keeps anti-aliased edges uncut */
+#define AVATAR_FIT_PCT 66
+
 typedef struct av {
     struct av *next;
     uint8_t id[8];
     bool there;                     /* the kept file was there when decoded ... */
     struct stat st;                 /* ... and was this one: a new picture is a new file renamed over it */
     lv_img_dsc_t dsc[AVATAR_SIDES]; /* data NULL: no picture */
+    uint32_t disc_top, disc_bottom; /* the disc behind the picture, a dark shade of its own colour */
+    art_avatar_t out[AVATAR_SIDES]; /* what art_avatar() hands out, one per side: pointers stay put */
 } av_t;
 
 static struct {
@@ -219,6 +226,49 @@ static void av_free(av_t *a) {
         free((void *)a->dsc[k].data);
     }
     free(a);
+}
+
+/* the disc behind a picture: its own colour, alpha-weighted average, taken to the theme's dark range so a
+ * transparent or inset picture sits on its own tone; a near-grey picture keeps a neutral dark disc */
+static void av_disc(av_t *a, const unsigned char *rgba, unsigned w, unsigned h) {
+    double r = 0, g = 0, b = 0, wsum = 0;
+    for (size_t i = 0; i < (size_t)w * h; i++) {
+        double wa = rgba[i * 4 + 3];
+        r += rgba[i * 4] * wa;
+        g += rgba[i * 4 + 1] * wa;
+        b += rgba[i * 4 + 2] * wa;
+        wsum += wa;
+    }
+    a->disc_top = COL_PSN;
+    a->disc_bottom = COL_PSN_DEEP;
+    if (wsum <= 0) return;
+    r /= wsum * 255.0, g /= wsum * 255.0, b /= wsum * 255.0;
+    double mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    double mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    double sat = mx > 0 ? (mx - mn) / mx : 0;
+    double hue = 0;
+    if (mx > mn) {
+        if (mx == r) hue = fmod((g - b) / (mx - mn) + 6.0, 6.0);
+        else if (mx == g) hue = (b - r) / (mx - mn) + 2.0;
+        else hue = (r - g) / (mx - mn) + 4.0;
+        hue *= 60.0;
+    }
+    if (sat < 0.10) sat = 0; /* grey: no hue to take, a neutral disc rather than one invented from noise */
+    /* HSV -> RGB at the two gradient stops: the hue and saturation kept, the value brought down */
+    double val[2] = { 0.34, 0.18 };
+    uint32_t *out[2] = { &a->disc_top, &a->disc_bottom };
+    for (int k = 0; k < 2; k++) {
+        double c = val[k] * sat, x = c * (1 - fabs(fmod(hue / 60.0, 2) - 1)), m = val[k] - c;
+        double rr, gg, bb;
+        if (hue < 60) rr = c, gg = x, bb = 0;
+        else if (hue < 120) rr = x, gg = c, bb = 0;
+        else if (hue < 180) rr = 0, gg = c, bb = x;
+        else if (hue < 240) rr = 0, gg = x, bb = c;
+        else if (hue < 300) rr = x, gg = 0, bb = c;
+        else rr = c, gg = 0, bb = x;
+        *out[k] = (uint32_t)lround((rr + m) * 255) << 16 | (uint32_t)lround((gg + m) * 255) << 8 |
+                  (uint32_t)lround((bb + m) * 255);
+    }
 }
 
 /* decode the kept PNG once, area-filtered to every side (in LVGL's colour: B, G, R, A in memory) */
@@ -238,10 +288,11 @@ static void av_load(av_t *a) {
         free(rgba);
         return;
     }
+    av_disc(a, rgba, w, h);
     float big = (float)(w > h ? w : h);
     for (size_t k = 0; k < AVATAR_SIDES; k++) {
-        int dw = (int)lroundf((float)g_avatar_sides[k] * (float)w / big);
-        int dh = (int)lroundf((float)g_avatar_sides[k] * (float)h / big);
+        int dw = (int)lroundf((float)g_avatar_sides[k] * (AVATAR_FIT_PCT / 100.0f) * (float)w / big);
+        int dh = (int)lroundf((float)g_avatar_sides[k] * (AVATAR_FIT_PCT / 100.0f) * (float)h / big);
         if (dw < 1) dw = 1;
         if (dh < 1) dh = 1;
         lv_color_t *px = resample(rgba, (int)w, (int)h, dw, dh);
@@ -295,7 +346,7 @@ static void av_sync(void) {
     }
 }
 
-const lv_img_dsc_t *art_avatar(const uint8_t account_id[8], lv_coord_t side) {
+const art_avatar_t *art_avatar(const uint8_t account_id[8], lv_coord_t side) {
     size_t k = 0;
     while (k < AVATAR_SIDES && g_avatar_sides[k] != side) k++;
     if (k == AVATAR_SIDES) return NULL;
@@ -310,5 +361,9 @@ const lv_img_dsc_t *art_avatar(const uint8_t account_id[8], lv_coord_t side) {
         a->next = g_av.live;
         g_av.live = a;
     }
-    return a->dsc[k].data ? &a->dsc[k] : NULL;
+    if (!a->dsc[k].data) return NULL;
+    a->out[k].img = &a->dsc[k];
+    a->out[k].disc_top = a->disc_top;
+    a->out[k].disc_bottom = a->disc_bottom;
+    return &a->out[k];
 }

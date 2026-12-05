@@ -141,7 +141,7 @@ void ctl_keyboard_pad(lv_obj_t *kb, bool pad); /* a controller: the ABC key also
 /* the four PlayStation shapes as a diamond, white (the PSN emblem) */
 lv_obj_t *ctl_ps_diamond(lv_obj_t *parent, lv_coord_t size);
 
-/* an account's round avatar: img, already the circle's size (art_avatar()), fills it and hides its
+/* an account's round avatar: img, already fitted to the circle (art_avatar()), is centred in it and hides its
  * other children (the initials); NULL takes the picture away and shows them again. The picture is
  * the circle's child with CTL_AVATAR_TAG as its user data */
 #define CTL_AVATAR_TAG ((void *)0xa7a7)

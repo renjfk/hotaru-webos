@@ -335,7 +335,9 @@ static void account_initials(char out[8], const char *name) {
 /* account i's picture in a round avatar of that side, its initials while there is none */
 static void account_avatar(lv_obj_t *circle, int i, lv_coord_t side) {
     const config_psn_t *p = i >= 0 ? config_psn_at(i) : NULL;
-    ctl_avatar_set(circle, p ? art_avatar(p->account_id, side) : NULL);
+    const art_avatar_t *av = p ? art_avatar(p->account_id, side) : NULL;
+    ctl_grad(circle, av ? av->disc_top : COL_PSN, av ? av->disc_bottom : COL_PSN_DEEP);
+    ctl_avatar_set(circle, av ? av->img : NULL);
 }
 
 static void account_caption(int i, char *out, size_t cap) {

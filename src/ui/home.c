@@ -321,7 +321,9 @@ static void tile_owner(tile_t *t, int account) {
     lv_obj_center(ctl_label(b, FONT_SMALL, COL_TEXT, ini));
     lv_obj_align(b, LV_ALIGN_BOTTOM_RIGHT, -10, -10);
     const config_psn_t *p = config_psn_at(account);
-    ctl_avatar_set(b, p ? art_avatar(p->account_id, ART_AVATAR_TILE) : NULL);
+    const art_avatar_t *av = p ? art_avatar(p->account_id, ART_AVATAR_TILE) : NULL;
+    ctl_grad(b, av ? av->disc_top : COL_PSN, av ? av->disc_bottom : COL_PSN_DEEP);
+    ctl_avatar_set(b, av ? av->img : NULL);
 }
 
 /* the art is made for the focused size and zooms down with the tile */
@@ -688,7 +690,9 @@ static void topbar_refresh(void) {
         lv_label_set_text(g.avatar_lbl, ini);
         lv_obj_clear_flag(g.avatar, LV_OBJ_FLAG_HIDDEN);
         const config_psn_t *p = config_psn_at(account);
-        ctl_avatar_set(g.avatar, p ? art_avatar(p->account_id, ART_AVATAR_TOPBAR) : NULL);
+        const art_avatar_t *av = p ? art_avatar(p->account_id, ART_AVATAR_TOPBAR) : NULL;
+        ctl_grad(g.avatar, av ? av->disc_top : COL_PSN, av ? av->disc_bottom : COL_PSN_DEEP);
+        ctl_avatar_set(g.avatar, av ? av->img : NULL);
     } else {
         lv_obj_add_flag(g.avatar, LV_OBJ_FLAG_HIDDEN);
     }
