@@ -48,6 +48,7 @@
 #include <chiaki/discoveryservice.h>
 #include <chiaki/log.h>
 #include <chiaki/opusdecoder.h>
+#include <chiaki/orientation.h>
 #include <chiaki/regist.h>
 #include <chiaki/session.h>
 
@@ -87,6 +88,25 @@ static ChiakiLog g_log;
 
 static ChiakiSession g_session;
 static bool g_session_active;
+
+/* the pad's motion turned into an orientation, as chiaki-ng does for an evdev motion node (Setsu). The tracker
+ * starts fresh whenever motion comes back: after a forward without it (the menu, a lost pad), after a session
+ * ended, and when the count went backwards (a node that was opened again). A fresh start points straight ahead,
+ * so it is kept for those: a gap over MOTION_GAP_US in the same node's samples (a late forward) only moves the
+ * tracker's clock on, so one old sample is never integrated over the gap and the orientation does not jump. */
+#define MOTION_GAP_US 100000u
+static ChiakiOrientationTracker g_orient;
+static ChiakiAccelNewZero g_accel_zero;
+static uint32_t g_motion_seq, g_motion_ts;
+static bool g_motion_was;
+
+/* why this sample cannot follow the last one the tracker took, or NULL when it can */
+static const char *motion_jumped(const session_pad_t *pad) {
+    if (!g_motion_was) return "motion came back";
+    if (pad->motion_seq == g_motion_seq) return NULL; /* the same sample again: nothing new */
+    return (int32_t)(pad->motion_seq - g_motion_seq) < 0 ? "the sample count went back" : NULL;
+}
+
 static config_host_t g_host;
 static session_pad_t g_last_pad; /* last pad state, for tests/diagnostics */
 static session_event_t g_sessq[EV_QUEUE];
@@ -715,6 +735,7 @@ void session_stop(void) {
     media_end();
     log_msg("session: stopped with %s", g_host.nickname);
     g_session_active = false;
+    g_motion_was = false; /* the next session's motion starts a fresh orientation */
 }
 
 /* the kernel's drop counter for the stream socket (the last column of /proc/net/udp[6]): packets
@@ -873,6 +894,25 @@ void session_set_pad(const session_pad_t *pad) {
         st.touches[0].id = 0;
         st.touch_id_next = 1;
     }
+    if (pad->motion) {
+        const char *why = motion_jumped(pad);
+        if (why) { /* a fresh start: no jump from an old orientation */
+            log_msg("motion: tracker starts fresh (%s)", why);
+            chiaki_orientation_tracker_init(&g_orient);
+            chiaki_accel_new_zero_set_inactive(&g_accel_zero, false);
+            g_motion_seq = pad->motion_seq - 1;
+        } else if (pad->motion_seq != g_motion_seq && pad->motion_ts - g_motion_ts > MOTION_GAP_US) {
+            g_orient.timestamp = pad->motion_ts; /* a late forward: integrate nothing over the gap */
+        }
+        if (pad->motion_seq != g_motion_seq) {
+            g_motion_seq = pad->motion_seq;
+            g_motion_ts = pad->motion_ts;
+            chiaki_orientation_tracker_update(&g_orient, pad->gyro_x, pad->gyro_y, pad->gyro_z, pad->accel_x,
+                                              pad->accel_y, pad->accel_z, &g_accel_zero, false, pad->motion_ts);
+        }
+        chiaki_orientation_tracker_apply_to_controller_state(&g_orient, &st);
+    }
+    g_motion_was = pad->motion;
     chiaki_session_set_controller_state(&g_session, &st);
 }
 

@@ -51,6 +51,7 @@ static int g_progress;
 static bool g_login_pin;                        /* the console asked for the login PIN; the UI shows a prompt */
 static Uint32 g_save_at;                        /* 0 = no settings edit pending */
 static Uint32 g_pad_next;                       /* throttle for forwarding the pad to a running session */
+static bool g_pad_live;                         /* the last forward had a pad: send it released when the pad goes */
 static bool g_pad_fwd;                          /* the pad was being forwarded: send it released when that stops */
 static stream_settings_t g_stream_used;         /* the video settings the running session started with */
 static int g_conn_host = -1;                    /* the console it runs with */
@@ -1185,6 +1186,7 @@ void app_tick(void) {
         session_pad_t idle = { 0 }; /* the menu opened: nothing stays held on the console */
         session_set_pad(&idle);
     }
+    if (!fwd) g_pad_live = false;
     g_pad_fwd = fwd;
     if (fwd) {
         Uint32 now = SDL_GetTicks();
@@ -1209,7 +1211,22 @@ void app_tick(void) {
                     const app_host_t *ch = app_host(g_conn_host);
                     if (ch && !ch->ps5) sp.touch_y = (uint16_t)(ip.touch_y * 942u / 1079u);
                 }
+                sp.motion = ip.motion;
+                sp.motion_seq = ip.motion_seq;
+                sp.motion_ts = ip.motion_ts;
+                sp.gyro_x = ip.gyro_x;
+                sp.gyro_y = ip.gyro_y;
+                sp.gyro_z = ip.gyro_z;
+                sp.accel_x = ip.accel_x;
+                sp.accel_y = ip.accel_y;
+                sp.accel_z = ip.accel_z;
                 session_set_pad(&sp);
+                g_pad_live = true;
+            } else if (g_pad_live) { /* the pad went: libchiaki resends the last state, so release all of it */
+                log_msg("stream: the pad went, sent released");
+                session_pad_t idle = { 0 };
+                session_set_pad(&idle);
+                g_pad_live = false;
             }
         }
     }
