@@ -478,6 +478,58 @@ static void test_tv_identity(void) {
            "the TV identity comes from webOS's device_info.json and os_info.json, by exact key");
     tv_identity_read(CONFIG_DIR "/no-such-dir", &id);
     expect(!id.model[0] && !id.board[0] && !id.os[0] && !id.release[0], "no files, no identity: every field is empty");
+
+    /* the chip: webOS's machineName, as ss4s reads it, compared trimmed and lowercased */
+    static const struct {
+        const char *file, *chip;
+    } chips[] = { { " K5LP\n", "k5lp" }, { "m16p3", "m16p3" }, { "o18\n\n", "o18" }, { "\n", "?" } };
+    bool chips_ok = true;
+    for (size_t i = 0; i < sizeof(chips) / sizeof(chips[0]); i++) {
+        snprintf(path, sizeof(path), "%s/machineName", dir);
+        f = fopen(path, "wb");
+        bool written = f != NULL;
+        if (f) {
+            fputs(chips[i].file, f);
+            fclose(f);
+        }
+        char got[16];
+        tv_chip_read(path, got, sizeof(got));
+        chips_ok = chips_ok && written && !strcmp(got, chips[i].chip);
+    }
+    char chip[16];
+    tv_chip_read(CONFIG_DIR "/no-such-file", chip, sizeof(chip));
+    expect(chips_ok && !strcmp(chip, "?"),
+           "the chip is machineName trimmed and lowercased, \"?\" when empty or absent");
+    if (access("/etc/prefs/properties/machineName", R_OK) != 0)
+        expect(!strcmp(tv_chip(), "?"), "off a TV the chip is unknown");
+}
+
+/* each launch keeps the last run's log as <path>.1 (a crashed run is read after the relaunch); anything that is
+ * not a regular file, such as the tests' own /dev/stdout, is left alone */
+static void test_log_keep(void) {
+    const char *dir = CONFIG_DIR "/log";
+    mkpath(dir);
+    const char *log = CONFIG_DIR "/log/hotaru.log", *prev = CONFIG_DIR "/log/hotaru.log.1";
+    char line[64] = "";
+    FILE *f = fopen(log, "wb");
+    if (f) {
+        fputs("the run that crashed\n", f);
+        fclose(f);
+    }
+    log_keep_previous(log);
+    f = fopen(prev, "rb");
+    if (f) {
+        if (!fgets(line, sizeof(line), f)) line[0] = '\0';
+        fclose(f);
+    }
+    expect(!strcmp(line, "the run that crashed\n") && access(log, F_OK) != 0,
+           "the last run's log is kept as <path>.1 before a new one starts");
+    const char *link = CONFIG_DIR "/log/stdout";
+    bool linked = symlink(prev, link) == 0;
+    log_keep_previous(link);
+    struct stat st;
+    expect(linked && lstat(link, &st) == 0 && S_ISLNK(st.st_mode) && access(CONFIG_DIR "/log/stdout.1", F_OK) != 0,
+           "a symlink such as /dev/stdout is not renamed");
 }
 
 static void test_host_identity(void) {
@@ -788,6 +840,7 @@ int main(int argc, char **argv) {
     if (!v1_settings) {
         test_persistence();
         test_tv_identity();
+        test_log_keep();
         test_host_identity();
         test_psn_account_id();
         test_avatar();
@@ -2143,6 +2196,64 @@ int main(int argc, char **argv) {
            "... and a retry that starts clears the notice and the state line");
     app_disconnect();
     pump(400);
+
+    /* a TV that refuses its video decoder (".96" in the simulation; on a webOS 4 TV, a refused DirectVideoOpen)
+     * ends the connect with what and why instead of a black session. The console has a PSN route and a signed-in
+     * account, which a local-network failure would fall back to (".98" above): this one must not */
+    int sel = app_selected();
+    expect(config_psn_count() > 0, "a signed-in account is there for a PSN route");
+    config_host_t den_lan = { .is_ps5 = true, .server_mac = { 0x02, 0, 0, 0, 0, 0x96 } };
+    snprintf(den_lan.nickname, sizeof(den_lan.nickname), "Den PS5");
+    snprintf(den_lan.addr, sizeof(den_lan.addr), "192.168.1.96");
+    if (config_psn_count() > 0) memcpy(den_lan.psn_account_id, config_psn_at(0)->account_id, 8);
+    config_host_t den_psn = den_lan;
+    den_psn.addr[0] = '\0';
+    memset(den_psn.server_mac, 0, sizeof(den_psn.server_mac));
+    den_psn.via_psn = true;
+    for (int b = 0; b < 32; b++) den_psn.psn_uid[b] = (uint8_t)(0x96 + b);
+    bool den_added = config_host_add(&den_lan) && config_host_add(&den_psn);
+    app_init(ui_app_changed);
+    ui_app_changed(APP_CHANGED_HOSTS); /* Home's tiles, as a registration announces a new console */
+    pump(800);
+    int den = -1;
+    for (int i = 0; i < app_host_count(); i++)
+        if (!strcmp(app_host(i)->name, "Den PS5")) den = i;
+    expect(den_added && den >= 0 && app_host(den)->lan && app_host(den)->psn && app_host(den)->route == ROUTE_LAN,
+           "a console with both routes, the local network first");
+    app_select(den);
+    pump(300);
+    app_connect();
+    bool streamed = false, session_ran = false, fell_back = false, said_psn = false;
+    for (int t = 0; t < 400; t += 50) {
+        pump(50);
+        streamed = streamed || app_conn_state() == CONN_STREAMING;
+        session_ran = session_ran || session_active_host() != NULL;
+        fell_back = fell_back || app_conn_fallback();
+        said_psn = said_psn || find_visible_part(lv_scr_act(), "trying over PSN") != NULL;
+    }
+    expect(app_conn_state() == CONN_IDLE &&
+               !strcmp(app_conn_error_what(), "The TV did not give Hotaru its video decoder") &&
+               !strcmp(app_conn_error_why(), SESSION_MEDIA_REFUSED_WHY),
+           "a TV that refuses its video decoder ends the connect: what happened, and to unplug the TV");
+    expect(!strcmp(home_notice_text(), "The TV did not give Hotaru its video decoder") && !home_connecting(),
+           "... said in Home's notice, with Home back");
+    home_check("home-media-refused");
+    for (int t = 0; t < 3600; t += 50) { /* longer than a simulated PSN session needs to connect */
+        pump(50);
+        streamed = streamed || app_conn_state() == CONN_STREAMING;
+        session_ran = session_ran || session_active_host() != NULL;
+        fell_back = fell_back || app_conn_fallback();
+        said_psn = said_psn || find_visible_part(lv_scr_act(), "trying over PSN") != NULL;
+    }
+    expect(!fell_back && !session_ran && !said_psn && app_conn_state() == CONN_IDLE,
+           "... with no PSN fallback and no \"trying over PSN\": not the console's refusal, the route is not at fault");
+    expect(!streamed, "... and no black session: the stream never starts");
+    for (int i = config_host_count() - 1; i >= 0; i--)
+        if (!strcmp(config_host(i)->nickname, "Den PS5")) config_host_remove(i);
+    app_init(ui_app_changed);
+    ui_app_changed(APP_CHANGED_HOSTS);
+    app_select(sel);
+    pump(300);
 
     /* a TV with only the v1 media API (webOS 4) plays H.264 SDR: the session and the settings are told so.
      * The panel is built once at startup, on a v2 TV in this pass; the v1 panel is the v1-settings pass. */

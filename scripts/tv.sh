@@ -13,7 +13,8 @@
 #   scripts/tv.sh stop
 #   scripts/tv.sh running              is it running
 #   scripts/tv.sh log [-f]             print /tmp/hotaru.log (-f: follow it)
-#   scripts/tv.sh save                 copy the log to out/tv-logs/<time>.log
+#   scripts/tv.sh save                 copy the log to out/tv-logs/<time>.log, and the previous launch's
+#                                      (/tmp/hotaru.log.1) to <time>.prev.log when there is one
 #   scripts/tv.sh config [DIR]         copy the app's config (consoles, pairing keys, PSN tokens) to
 #                                      DIR/hotaru.conf, mode 0600 (default out/rplab/config, for rplab/run.sh)
 #
@@ -122,8 +123,13 @@ cmd_running() {
     fi
 }
 
+# each launch moves the last log to $TV_LOG.1 (src/log.c), so -f follows the name (-F) where tail has it
 cmd_log() {
-    if [ "${1:-}" = "-f" ]; then ssh_tv "tail -n 50 -f $TV_LOG"; else ssh_tv "cat $TV_LOG"; fi
+    if [ "${1:-}" = "-f" ]; then
+        ssh_tv "tail -n 50 -F $TV_LOG 2>/dev/null || tail -n 50 -f $TV_LOG"
+    else
+        ssh_tv "cat $TV_LOG"
+    fi
 }
 
 cmd_save() {
@@ -132,6 +138,12 @@ cmd_save() {
     file="$dir/$(date +%Y%m%d-%H%M%S).log"
     ssh_tv "cat $TV_LOG" >"$file"
     echo "$file"
+    # the run before the last launch: after a crash and a relaunch, the run that crashed
+    if ssh_tv "cat $TV_LOG.1" >"${file%.log}.prev.log" 2>/dev/null; then
+        echo "${file%.log}.prev.log"
+    else
+        rm -f "${file%.log}.prev.log"
+    fi
 }
 
 cmd_config() {

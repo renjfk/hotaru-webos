@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #define PENDING 64 /* events from other threads waiting for log_pump() */
@@ -21,7 +22,16 @@ static struct {
 } g_pending[PENDING];
 static unsigned g_head, g_tail;
 
+void log_keep_previous(const char *path) {
+    struct stat st;
+    if (!path || lstat(path, &st) != 0 || !S_ISREG(st.st_mode)) return;
+    char prev[512];
+    if ((size_t)snprintf(prev, sizeof(prev), "%s.1", path) >= sizeof(prev)) return;
+    rename(path, prev);
+}
+
 void log_init(const char *path) {
+    log_keep_previous(path); /* "w" would erase it: after a crash, the run that crashed */
     g_file = fopen(path, "w");
     g_main = pthread_self();
 }
