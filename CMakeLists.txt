@@ -16,10 +16,10 @@ target_compile_definitions(hotaru PRIVATE HOTARU_VERSION="${HOTARU_VERSION}")
 target_include_directories(hotaru SYSTEM PRIVATE ${SDL2_INCLUDE_DIRS})
 target_link_libraries(hotaru PRIVATE ${SDL2_LIBRARIES})
 
-add_subdirectory(third_party/lvgl EXCLUDE_FROM_ALL)
+include(cmake/Lvgl.cmake)
+hotaru_add_lvgl("${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src/lv_conf.h")
 target_include_directories(lvgl SYSTEM PRIVATE ${SDL2_INCLUDE_DIRS})
 target_link_libraries(lvgl PRIVATE ${SDL2_LIBRARIES})
-target_compile_definitions(lvgl PUBLIC LV_CONF_PATH=../../../src/lv_conf.h)
 
 target_link_libraries(hotaru PRIVATE lvgl)
 
@@ -66,7 +66,7 @@ if(CMAKE_CROSSCOMPILING)
     # require next to a binary
     install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
     install(FILES LICENSES/lodepng.txt LICENSES/qrcodegen.txt LICENSES/OFL-1.1.txt DESTINATION licenses)
-    install(FILES third_party/lvgl/LICENCE.txt DESTINATION licenses RENAME lvgl.txt)
+    install(FILES "${HOTARU_LVGL_DIR}/LICENCE.txt" DESTINATION licenses RENAME lvgl.txt)
     if(CHIAKI_LIB_STAGING)
         if(EXISTS "${CHIAKI_LIB_STAGING}/licenses")
             install(DIRECTORY "${CHIAKI_LIB_STAGING}/licenses/" DESTINATION licenses)

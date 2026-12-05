@@ -12,9 +12,9 @@ get_filename_component(APP "${CMAKE_SOURCE_DIR}/../.." ABSOLUTE)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED sdl2)
 
-add_subdirectory(${APP}/third_party/lvgl lvgl EXCLUDE_FROM_ALL)
+include(${APP}/cmake/Lvgl.cmake)
+hotaru_add_lvgl("${APP}" "${CMAKE_SOURCE_DIR}/lv_conf.h")
 target_include_directories(lvgl SYSTEM PRIVATE ${SDL2_INCLUDE_DIRS})
-target_compile_definitions(lvgl PUBLIC LV_CONF_PATH=../../../design/menu/lv_conf.h)
 
 file(GLOB SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/*.c)
 # the app's QR widget and its encoder: the PSN sign-in card of the "Add a console" study; the app

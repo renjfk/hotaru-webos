@@ -78,6 +78,16 @@
 #define PAD_RESCAN_MS 1500
 #define PAD_HEALTH_MS 2000
 
+static const char *input_dir(void) {
+    const char *env = getenv("HOTARU_INPUT_DIR");
+    return env && *env ? env : INPUT_DIR;
+}
+
+static const char *sys_input_dir(void) {
+    const char *env = getenv("HOTARU_SYS_INPUT_DIR");
+    return env && *env ? env : SYS_INPUT_DIR;
+}
+
 /* webOS maps a controller's HID button usages sequentially onto 0x130+ (see
  * docs/ds4-map-observed.txt): the map is a property of the webOS uhid stack, so each
  * controller kind has its own table, chosen by EVIOCGNAME. 0x136/0x137 (L2/R2 clicks) are
@@ -235,7 +245,7 @@ static int g_hatx, g_haty;
 static uint8_t g_ds3_dpad; /* the DS3's D-pad buttons held (no hat switch: they become hat events) */
 static lv_key_t g_dpad_key;
 static Uint32 g_dpad_next, g_last_tick;
-static char g_pad_path[300], g_pad_name[160];
+static char g_pad_path[512], g_pad_name[160];
 static bool g_pad_seen; /* attached at least once: offline vs never found */
 /* what the node offers: a DualSense on webOS 6 has neither (no EV_FF, no ABS_MT_*), a DualShock 4 both */
 static bool g_can_rumble, g_can_touch;
@@ -420,8 +430,8 @@ bool gamepad_battery(int *pct) {
     if (g_pad_fd < 0 || !pct) return false;
     const char *node = strrchr(g_pad_path, '/');
     if (!node || !node[1]) return false;
-    char dir[400], path[512];
-    snprintf(dir, sizeof(dir), SYS_INPUT_DIR "/%s/device/../../power_supply", node + 1);
+    char dir[512], path[800];
+    snprintf(dir, sizeof(dir), "%s/%s/device/../../power_supply", sys_input_dir(), node + 1);
     DIR *d = opendir(dir);
     if (!d) return false;
     bool ok = false;
@@ -455,14 +465,15 @@ static int sibling_open(const char *pad_path, int pad_fd, const char *pad_name, 
     char want[200], uniq[64] = { 0 };
     snprintf(want, sizeof(want), "%s%s", pad_name, suffix);
     bool have_uniq = ioctl(pad_fd, EVIOCGUNIQ(sizeof(uniq) - 1), uniq) >= 0 && uniq[0];
-    DIR *d = opendir(INPUT_DIR);
+    const char *in_dir = input_dir();
+    DIR *d = opendir(in_dir);
     if (!d) return -1;
     int found = -1;
     struct dirent *e;
     while (found < 0 && (e = readdir(d))) {
         if (strncmp(e->d_name, "event", 5) != 0) continue;
-        char path[300]; /* INPUT_DIR + d_name (up to 255) */
-        snprintf(path, sizeof(path), "%s/%s", INPUT_DIR, e->d_name);
+        char path[512]; /* input_dir() + d_name (up to 255) */
+        snprintf(path, sizeof(path), "%s/%s", in_dir, e->d_name);
         if (!strcmp(path, pad_path)) continue;
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) continue;
@@ -487,7 +498,7 @@ static int sibling_open(const char *pad_path, int pad_fd, const char *pad_name, 
 
 /* the pad's own motion node: accel on ABS_X/Y/Z and gyro on ABS_RX/RY/RZ */
 static bool motion_open(const char *pad_path, int pad_fd, const char *pad_name) {
-    char path[300], name[200];
+    char path[512], name[200];
     int fd = sibling_open(pad_path, pad_fd, pad_name, " Motion Sensors", ABS_RX, ABS_X, path, sizeof(path), name,
                           sizeof(name));
     if (fd < 0) return false;
@@ -513,7 +524,7 @@ static void touch_close(void) {
 
 /* the pad's own touchpad node: the same name with " Touchpad", the same uniq when both have one */
 static bool touch_open(const char *pad_path, int pad_fd, const char *pad_name) {
-    char path[300], name[200];
+    char path[512], name[200];
     int fd = sibling_open(pad_path, pad_fd, pad_name, " Touchpad", ABS_MT_POSITION_X, -1, path, sizeof(path), name,
                           sizeof(name));
     if (fd < 0) return false;
@@ -545,13 +556,14 @@ static uint16_t touch_scale(const axis_t *a, int v, int top) {
 }
 
 bool gamepad_try_acquire(void) {
-    DIR *d = opendir(INPUT_DIR);
+    const char *in_dir = input_dir();
+    DIR *d = opendir(in_dir);
     if (!d) return false;
     struct dirent *e;
     while (g_pad_fd < 0 && (e = readdir(d))) {
         if (strncmp(e->d_name, "event", 5) != 0) continue;
-        char path[300]; /* INPUT_DIR + d_name (up to 255) */
-        snprintf(path, sizeof(path), "%s/%s", INPUT_DIR, e->d_name);
+        char path[512]; /* input_dir() + d_name (up to 255) */
+        snprintf(path, sizeof(path), "%s/%s", in_dir, e->d_name);
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) continue;
         /* rumble needs a writable fd (the probe uploaded an FF_RUMBLE effect). A FIFO

@@ -5,10 +5,12 @@
  * PSN entry of the same console are one host with a route choice), the connecting screen,
  * the session, the stream menu (see-through, adjust, restart, Share + Options, Disconnect),
  * right-stick scrolling, hotplug, every step of Add a console, simulated registrations, the
- * confirm and passcode dialogs and the empty host list. The config lives in an isolated dir
- * (HOTARU_CONFIG_DIR), wiped on every run. Run with tests/host/run.sh (the suite, then the short
- * v1-settings pass that builds the Stream panel for a webOS 4 TV). */
+ * confirm and passcode dialogs and the empty host list. Runtime state (config, fake evdev
+ * FIFOs and fake sysfs) lives in an isolated dir (HOTARU_TEST_DIR, else the build dir), wiped
+ * on every run. Run with tests/host/run.sh (runs the suite and the short v1-settings pass in
+ * parallel, each in its own temp dir). */
 #include <SDL.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
@@ -45,10 +47,51 @@
 
 #define W      1920
 #define H      1080
-#define DEV    INPUT_DIR
 #define POISON 0xff00ff00u /* what the draw buffer holds before LVGL draws: unpainted pixels show it */
 static uint32_t *fb;
 static int g_fail;
+static Uint32 g_now = 1000; /* non-zero: callers treat 0 as "not started yet" */
+static char g_input_dir[512];
+
+Uint32 SDL_GetTicks(void) { return g_now; }
+static char g_sys_input_dir[512];
+static char g_config_dir[512];
+static char g_shots_dir[512];
+
+static void init_test_dirs(void) {
+    const char *base = getenv("HOTARU_TEST_DIR");
+    if (base && *base) {
+        snprintf(g_input_dir, sizeof(g_input_dir), "%s/devinput", base);
+        snprintf(g_sys_input_dir, sizeof(g_sys_input_dir), "%s/sys/class/input", base);
+        snprintf(g_config_dir, sizeof(g_config_dir), "%s/config", base);
+    } else {
+        snprintf(g_input_dir, sizeof(g_input_dir), "%s", INPUT_DIR);
+        snprintf(g_sys_input_dir, sizeof(g_sys_input_dir), "%s", SYS_INPUT_DIR);
+        snprintf(g_config_dir, sizeof(g_config_dir), "%s", CONFIG_DIR);
+    }
+    const char *shots = getenv("HOTARU_SHOTS_DIR");
+    snprintf(g_shots_dir, sizeof(g_shots_dir), "%s", shots && *shots ? shots : SHOTS_DIR);
+}
+
+static void rm_rf(const char *path) {
+    struct stat st;
+    if (lstat(path, &st) != 0) return;
+    if (!S_ISDIR(st.st_mode)) {
+        unlink(path);
+        return;
+    }
+    DIR *d = opendir(path);
+    if (d) {
+        for (struct dirent *e; (e = readdir(d));) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            char child[1024];
+            snprintf(child, sizeof(child), "%s/%s", path, e->d_name);
+            rm_rf(child);
+        }
+        closedir(d);
+    }
+    rmdir(path);
+}
 
 static void poison(lv_color_t *px, size_t n) {
     for (size_t i = 0; i < n; i++) px[i].full = POISON;
@@ -69,18 +112,18 @@ static int unpainted(void) {
     return n;
 }
 static void pump(int ms) {
-    Uint32 end = SDL_GetTicks() + (Uint32)ms;
-    while (SDL_GetTicks() < end) {
+    Uint32 end = g_now + (Uint32)ms;
+    while ((Sint32)(g_now - end) < 0) {
         input_tick();
         app_tick();
         lv_timer_handler();
-        SDL_Delay(5);
+        g_now += 5;
     }
 }
 /* the frame with its alpha, for scripts/make-screenshots.sh to lay over a game frame */
 static void shot_rgba(const char *name) {
-    char path[256];
-    snprintf(path, sizeof(path), SHOTS_DIR "/%s.pam", name);
+    char path[640];
+    snprintf(path, sizeof(path), "%s/%s.pam", g_shots_dir, name);
     FILE *f = fopen(path, "wb");
     if (!f) {
         perror(path);
@@ -100,8 +143,8 @@ static void shot_ex(const char *name, bool over_video) {
     pump(50);
     lv_obj_invalidate(lv_scr_act());
     lv_refr_now(NULL);
-    char path[256];
-    snprintf(path, sizeof(path), SHOTS_DIR "/%s.ppm", name);
+    char path[640];
+    snprintf(path, sizeof(path), "%s/%s.ppm", g_shots_dir, name);
     FILE *f = fopen(path, "wb");
     if (!f) {
         perror(path);
@@ -128,11 +171,24 @@ static void expect(bool ok, const char *what) {
     if (!ok) g_fail++;
 }
 
+/* mkdir -p */
+static void mkpath(const char *path) {
+    char tmp[1024];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p != '/') continue;
+        *p = 0;
+        mkdir(tmp, 0755);
+        *p = '/';
+    }
+    mkdir(tmp, 0755);
+}
+
 static int g_pad_w = -1, g_pad_r = -1;
-static char g_node[256];
+static char g_node[640];
 static void pad_plug(const char *node) {
-    mkdir(DEV, 0755);
-    snprintf(g_node, sizeof(g_node), "%s/%s", DEV, node);
+    mkpath(g_input_dir);
+    snprintf(g_node, sizeof(g_node), "%s/%s", g_input_dir, node);
     unlink(g_node);
     mkfifo(g_node, 0600);
     g_pad_r = open(g_node, O_RDONLY | O_NONBLOCK);
@@ -144,26 +200,13 @@ static void pad_unplug(void) {
     unlink(g_node);
 }
 
-/* mkdir -p */
-static void mkpath(const char *path) {
-    char tmp[512];
-    snprintf(tmp, sizeof(tmp), "%s", path);
-    for (char *p = tmp + 1; *p; p++) {
-        if (*p != '/') continue;
-        *p = 0;
-        mkdir(tmp, 0755);
-        *p = '/';
-    }
-    mkdir(tmp, 0755);
-}
-
 /* What the TV shows for a DualShock 4 on `node`: /sys/class/input/eventN/device is inputN,
  * which sits in the HID device's input/ directory, and hid-sony's power_supply hangs off that
  * HID device. A node with no tree here (event13, the DualSense) reports no battery. */
 static void fake_sysfs_pad(const char *node) {
-    char uhid[512], ev[520], path[600], link[640];
-    snprintf(uhid, sizeof(uhid), "%s/../../../devices/virtual/misc/uhid/pad-%s", SYS_INPUT_DIR, node);
-    snprintf(ev, sizeof(ev), "%s/%s", SYS_INPUT_DIR, node);
+    char uhid[640], ev[640], path[800], link[800];
+    snprintf(uhid, sizeof(uhid), "%s/../../../devices/virtual/misc/uhid/pad-%s", g_sys_input_dir, node);
+    snprintf(ev, sizeof(ev), "%s/%s", g_sys_input_dir, node);
     mkpath(ev);
     mkpath(uhid);
     snprintf(path, sizeof(path), "%s/input/input%s", uhid, node + 5);
@@ -368,8 +411,18 @@ static int check_clipping(lv_obj_t *o) {
 static void test_persistence(void) {
     expect(!config_load() && config_host_count() == 0 && config_psn_count() == 0,
            "no config file: defaults, no consoles, no PSN account");
-    expect(strncmp(config_path(), CONFIG_DIR "/", strlen(CONFIG_DIR) + 1) == 0,
+    size_t clen = strlen(g_config_dir);
+    expect(strncmp(config_path(), g_config_dir, clen) == 0 && config_path()[clen] == '/',
            "the config file is in HOTARU_CONFIG_DIR");
+    const char *tdir = getenv("HOTARU_TEST_DIR");
+    if (tdir && *tdir) {
+        size_t tlen = strlen(tdir);
+        const char *in = getenv("HOTARU_INPUT_DIR"), *sys = getenv("HOTARU_SYS_INPUT_DIR");
+        expect(strncmp(config_path(), tdir, tlen) == 0 && config_path()[tlen] == '/' && in &&
+                   strncmp(in, tdir, tlen) == 0 && in[tlen] == '/' && sys && strncmp(sys, tdir, tlen) == 0 &&
+                   sys[tlen] == '/',
+               "HOTARU_TEST_DIR isolates config, fake evdev and fake sysfs");
+    }
     char duid[CONFIG_DUID_LEN + 1];
     snprintf(duid, sizeof(duid), "%s", config_device_uid());
     config_t *c = config_get();
@@ -454,9 +507,11 @@ static void test_persistence(void) {
 /* tv identity: webOS publishes the model and its release in two flat JSON files; log-only on a TV, so the
  * parsing (and the absent-file path) is what the host can prove */
 static void test_tv_identity(void) {
-    const char *dir = CONFIG_DIR "/tv";
+    char dir[600], missing[600];
+    snprintf(dir, sizeof(dir), "%s/tv", g_config_dir);
+    snprintf(missing, sizeof(missing), "%s/no-such-dir", g_config_dir);
     mkpath(dir);
-    char path[600];
+    char path[700];
     snprintf(path, sizeof(path), "%s/device_info.json", dir);
     FILE *f = fopen(path, "wb");
     expect(f != NULL, "the TV identity fixture is written");
@@ -477,7 +532,7 @@ static void test_tv_identity(void) {
     expect(!strcmp(id.model, "50UP75003LF") && !strcmp(id.board, "LM21A_DVB") && !strcmp(id.os, "webOS TV Lite") &&
                !strcmp(id.release, "6.5.3"),
            "the TV identity comes from webOS's device_info.json and os_info.json, by exact key");
-    tv_identity_read(CONFIG_DIR "/no-such-dir", &id);
+    tv_identity_read(missing, &id);
     expect(!id.model[0] && !id.board[0] && !id.os[0] && !id.release[0], "no files, no identity: every field is empty");
 }
 
@@ -729,7 +784,7 @@ static void test_avatar(void) {
     static const lv_coord_t sides[] = { ART_AVATAR_TILE, ART_AVATAR_TOPBAR, ART_AVATAR_ROW, ART_AVATAR_SUMMARY };
     char path[600], want[600];
     avatar_path(kept, path, sizeof(path));
-    snprintf(want, sizeof(want), "%s/avatar-a1a2a3a4a5a6a7a8.png", CONFIG_DIR);
+    snprintf(want, sizeof(want), "%s/avatar-a1a2a3a4a5a6a7a8.png", g_config_dir);
     expect(!strcmp(path, want), "an account's picture is kept next to hotaru.conf, named by its account id");
     put_avatar(kept, sizeof(k_avatar_png));
     put_avatar(broken, 20); /* cut short */
@@ -844,8 +899,14 @@ int main(int argc, char **argv) {
     drv.ver_res = H;
     lv_disp_t *disp = lv_disp_drv_register(&drv);
 
-    if (system("rm -rf " DEV " " CONFIG_DIR) != 0) return 1; /* NOLINT(cert-env33-c): fixed paths, a fresh run */
-    setenv("HOTARU_CONFIG_DIR", CONFIG_DIR, 1);              /* never the developer's own settings */
+    init_test_dirs();
+    rm_rf(g_input_dir);
+    rm_rf(g_sys_input_dir);
+    rm_rf(g_config_dir);
+    mkpath(g_shots_dir);
+    setenv("HOTARU_CONFIG_DIR", g_config_dir, 1); /* never the developer's own settings */
+    setenv("HOTARU_INPUT_DIR", g_input_dir, 1);
+    setenv("HOTARU_SYS_INPUT_DIR", g_sys_input_dir, 1);
     if (v1_settings) setenv("HOTARU_SIM_H264_ONLY", "1", 1); /* the panel is built once: this pass builds it as v1 */
     pad_plug("event9");
     fake_sysfs();
@@ -1245,8 +1306,8 @@ int main(int argc, char **argv) {
     /* webOS 11 puts the DualSense's touchpad on a node of its own ("<name> Touchpad", the same
      * uniq): it is opened next to the pad, its click is the Touchpad button and its touches go
      * out in a PS5's 1919 x 1079 */
-    char touch_node[300];
-    snprintf(touch_node, sizeof(touch_node), "%s/event15", DEV);
+    char touch_node[640];
+    snprintf(touch_node, sizeof(touch_node), "%s/event15", g_input_dir);
     unlink(touch_node);
     mkfifo(touch_node, 0600);
     int touch_r = open(touch_node, O_RDONLY | O_NONBLOCK), touch_w = open(touch_node, O_WRONLY | O_NONBLOCK);
@@ -1288,8 +1349,8 @@ int main(int argc, char **argv) {
 
     /* and its motion sensors on one more ("<name> Motion Sensors", the same uniq): opened next to the
      * pad, each report turned into rad/s and g with the node's resolutions, with its own timestamp */
-    char motion_node[300];
-    snprintf(motion_node, sizeof(motion_node), "%s/event18", DEV);
+    char motion_node[640];
+    snprintf(motion_node, sizeof(motion_node), "%s/event18", g_input_dir);
     unlink(motion_node);
     mkfifo(motion_node, 0600);
     int motion_r = open(motion_node, O_RDONLY | O_NONBLOCK), motion_w = open(motion_node, O_WRONLY | O_NONBLOCK);

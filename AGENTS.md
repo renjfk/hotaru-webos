@@ -55,7 +55,8 @@ scripts/            webos-sdk.sh toolchain + packager; chiaki-lib-build-{webos,m
                     chiaki-lib-update.sh moves chiaki-ng forward;
                     tv.sh install/launch/log/config on a TV; make-device-art.sh; make-screenshots.sh (README
                     images); check_format.py, check_tidy.py (lint, see mise.toml)
-cmake/              AppVersion.cmake (version from appinfo.json), AresPackage.cmake (CPack -> .ipk)
+cmake/              AppVersion.cmake (version from appinfo.json), Lvgl.cmake (LVGL discovery across worktrees),
+                    AresPackage.cmake (CPack -> .ipk)
 LICENSES/           license texts of bundled code that keeps them in headers (the .ipk's licenses/);
                     THIRD_PARTY_NOTICES.md lists every bundled component
 assets/             app icons; devices/ the console and pad art the app loads at runtime

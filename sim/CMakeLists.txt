@@ -14,10 +14,10 @@ include(${APP}/cmake/AppVersion.cmake)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED sdl2)
 
-add_subdirectory(${APP}/third_party/lvgl lvgl EXCLUDE_FROM_ALL)
+include(${APP}/cmake/Lvgl.cmake)
+hotaru_add_lvgl("${APP}" "${APP}/src/lv_conf.h")
 target_include_directories(lvgl SYSTEM PRIVATE ${SDL2_INCLUDE_DIRS})
 target_link_libraries(lvgl PRIVATE ${SDL2_LINK_LIBRARIES})
-target_compile_definitions(lvgl PUBLIC LV_CONF_PATH=../../../src/lv_conf.h)
 
 file(GLOB_RECURSE SRC CONFIGURE_DEPENDS ${APP}/src/*.c)
 add_executable(hotaru-sim ${SRC})
