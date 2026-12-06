@@ -43,6 +43,8 @@ What still needs the TV is listed in [TV-CHECKS.md](TV-CHECKS.md).
 | DualSense on webOS 11: the standard Linux layout, rumble and battery, touchpad read from its own node | TV (probe, OLED48C55LA) + host |
 | DualSense on webOS 11: motion sensors read from their own node and sent as gyro, accel and orientation | TV (OLED48C55LA, Astro's Playroom) + host |
 | One controller per session: the TV holds two pads at once, but the PS5 binds one pad to a Remote Play session | TV + lab: [multi-controller-observed.txt](multi-controller-observed.txt) |
+| Switch Pro Controller on hid-nintendo: mapped by position (B Cross, A Circle), ZL/ZR as full triggers, Minus the touchpad click, Capture + Plus the menu | TV (OLED48C55LA) + host |
+| Two controllers: a PlayStation pad goes first and the other is held (grabbed, its input dropped); it stands in when the first goes and gives it back when it returns, also mid-stream | TV (OLED48C55LA) + host |
 | Remote number keys, Magic Remote, launch parameters | wired for both possibilities; the probe decides |
 | Rest mode on disconnect (the Disconnect card's End and sleep) | TV: the console is in rest mode 6 s after the request; host |
 
@@ -56,8 +58,11 @@ stdout: the app logs to `/tmp/hotaru.log` only. Over SSH, `/usr/bin/python`, `no
 allowed for `prisoner` and `iw`/`ip` are missing; per-thread CPU and run-queue waits are in
 `/proc/<pid>/task/*/schedstat`.
 
-**Controller.** The DualShock 4 is a webOS uhid device: `EVIOCGRAB` works, so the TV stops reacting to it. Its map
-is not hid-sony's (buttons in HID order from 0x130, the right stick on `ABS_Z`/`ABS_RZ`, the triggers on
+**Controller.** The DualShock 4 is a webOS uhid device: `EVIOCGRAB` works, so the TV stops reacting to it. A grab
+while webOS has a press from the pad keeps that release from webOS, which then repeats the key for good, also on
+its home screen after Hotaru closed (Right on an OLED48C55LA). So a pad is grabbed, or held, only when no button is
+down (`EVIOCGKEY`), its D-pad is at rest and its sticks are near the middle; a later scan grabs it then. The
+DualShock 4's map is not hid-sony's (buttons in HID order from 0x130, the right stick on `ABS_Z`/`ABS_RZ`, the triggers on
 `ABS_RX`/`ABS_RY`): [ds4-map-observed.txt](ds4-map-observed.txt). The touchpad is `ABS_MT_*` on the same node.
 `FF_RUMBLE` works with the node opened read-write. hid-sony also publishes its battery on the uhid node
 (`power_supply/.../capacity`, 60% while discharging), which Home and the Controller panel show; a DualSense has no
