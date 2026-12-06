@@ -392,7 +392,7 @@ static void build_settings_tiles(void) {
         uint32_t tint = home_settings_tint(i);
         tile_t *t = new_tile(HOME_SETTINGS, tint + SET_LIFT, TILE_SET_LOW);
         if (i == SET_PAD) {
-            tile_art(t, art_create(t->tile, art_pad(input_pad_name()), TILE_F * 56 / 100));
+            tile_art(t, art_create(t->tile, art_pad(input_pad_kind()), TILE_F * 56 / 100));
         } else if (i == SET_ACCOUNT) {
             tile_icon(t, icon_circle(COL_PSN, COL_PSN_DEEP, LV_OPA_COVER, LV_SYMBOL_WIFI));
         } else if (i == SET_ABOUT) {
@@ -733,7 +733,7 @@ static void connecting_hints(void) {
                       : kind == PAD_KIND_SWITCH_PRO ? "Capture"
                                                     : "Share",
                       kind == PAD_KIND_DS3          ? "Start"
-                      : kind == PAD_KIND_SWITCH_PRO ? "+"
+                      : kind == PAD_KIND_SWITCH_PRO ? "Plus"
                                                     : "Options",
                       "The menu during the game");
     } else {
@@ -1182,7 +1182,7 @@ void home_set_pad(pad_state_t state) {
     static const uint32_t col[] = { COL_DIM, COL_OK, COL_ERR };
     lv_obj_set_style_bg_color(g.pad_dot, C(col[state]), 0);
     lv_obj_set_style_shadow_color(g.pad_dot, C(col[state]), 0);
-    art_id_t id = art_pad(input_pad_name());
+    art_id_t id = art_pad(input_pad_kind());
     if (id != g.pad_art) { /* a DualSense, DualShock 3 or DualShock 4: the drawings follow */
         g.pad_art = id;
         if (g.pad_img) lv_obj_del(g.pad_img);

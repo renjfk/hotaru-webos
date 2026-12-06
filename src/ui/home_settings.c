@@ -533,14 +533,13 @@ static void refresh_stream(void) {
 
 static void refresh_pad(void) {
     pad_state_t st = input_pad_state();
-    const char *name = input_pad_name();
-    art_id_t id = art_pad(name);
+    pad_kind_t kind = input_pad_kind();
+    art_id_t id = art_pad(kind);
     if (id != g.pad_art_id) {
         g.pad_art_id = id;
         lv_obj_clean(g.pad_art_box);
         lv_obj_align(art_create(g.pad_art_box, id, 190), LV_ALIGN_LEFT_MID, -6, 0);
     }
-    pad_kind_t kind = input_pad_kind();
     lv_label_set_text(g.pad_name, input_pad_title());
     lv_label_set_text(g.pad_note, kind == PAD_KIND_DS3          ? "Select + Start opens the menu while you play"
                                   : kind == PAD_KIND_DUALSENSE  ? "Create + Options opens the menu while you play"

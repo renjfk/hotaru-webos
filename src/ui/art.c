@@ -14,7 +14,7 @@
 #include "theme.h"
 #include "src/extra/libs/png/lodepng.h"
 
-#define CACHE_MAX       32
+#define CACHE_MAX       64
 #define AVATAR_SIDE_MAX 1024 /* a bigger picture is not an avatar: not decoded */
 
 static const char *const g_names[ART__N] = { "ps5", "ps4", "ds4", "ds3", "dualsense", "unknown", "pad" };
@@ -190,11 +190,13 @@ lv_obj_t *art_box(lv_obj_t *parent, art_id_t id, lv_coord_t w, lv_coord_t h) {
 
 art_id_t art_console(bool ps5) { return ps5 ? ART_PS5 : ART_PS4; }
 
-art_id_t art_pad(const char *pad_name) {
-    if (pad_name && strstr(pad_name, "DualSense")) return ART_DUALSENSE;
-    if (pad_name && strstr(pad_name, "PLAYSTATION(R)3")) return ART_DS3;
-    if (pad_name && (!strcmp(pad_name, "Pro Controller") || strstr(pad_name, "Switch Pro"))) return ART_PAD;
-    return ART_DS4;
+art_id_t art_pad(pad_kind_t kind) {
+    switch (kind) {
+        case PAD_KIND_DUALSENSE: return ART_DUALSENSE;
+        case PAD_KIND_DS3: return ART_DS3;
+        case PAD_KIND_SWITCH_PRO: return ART_PAD;
+        default: return ART_DS4;
+    }
 }
 
 /* ---------- the PSN accounts' avatars ---------- */

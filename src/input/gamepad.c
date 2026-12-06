@@ -1,16 +1,19 @@
-/* input/gamepad.c - DualShock 4, DualSense and DualShock 3 via evdev.
+/* input/gamepad.c - DualShock 4, DualSense, DualShock 3 and Switch Pro Controller via evdev.
  *
- * Three layouts feed one set of tables. On webOS 6 the pad is a uhid device with a NON-standard map
+ * Four layouts feed one set of tables. On webOS 6 the pad is a uhid device with a NON-standard map
  * (HID button order shifted onto 0x130+, right stick on ABS_Z/ABS_RZ, triggers on ABS_RX/RY):
  * see docs/ds4-map-observed.txt. On webOS 11 hid-playstation reports the standard Linux order,
  * normalised to that map as events are read: docs/dualsense-map-linux-observed.txt. A DualShock 3
  * on the kernel's hid-sony driver is the Sixaxis layout, normalised the same way: its own button
- * order from 0x120, no hat switch and its triggers as pressures: docs/ds3-map-observed.txt.
+ * order from 0x120, no hat switch and its triggers as pressures: docs/ds3-map-observed.txt. A
+ * Switch Pro Controller (vendor 0x057e) is the fourth, mapped by physical position as observed on
+ * LG webOS 11 (B bottom = Cross, A right = Circle).
  *
- * Hotplug: while offline, INPUT_DIR is rescanned every PAD_RESCAN_MS (the
- * node number changes across reconnects). While attached, a read error or EOF
- * drops the pad at once, and every PAD_HEALTH_MS the node is checked for
- * ENODEV or for having disappeared/been replaced, in case a drop is silent.
+ * Hotplug and multiple controllers: while offline, INPUT_DIR is rescanned every PAD_RESCAN_MS (the
+ * node number changes across reconnects). While attached, a read error or EOF drops the pad at
+ * once, every PAD_HEALTH_MS the node is checked for ENODEV or for having disappeared/been replaced,
+ * and every PAD_RECHECK_MS a directory fingerprint (/dev/input and /sys/class/input) watches for
+ * added or removed pads so extra controllers stay held and a preferred PlayStation pad takes over.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -25,6 +28,9 @@
 
 #include "../log.h"
 #include "input_internal.h"
+
+#define VENDOR_SONY     0x054c
+#define VENDOR_NINTENDO 0x057e
 
 #define DS4_CROSS        0x131
 #define DS4_CIRCLE       0x132
@@ -152,11 +158,13 @@ static int std_abs(int code) {
     }
 }
 
-/* A Nintendo Switch Pro Controller on hid-nintendo: the standard codes, but by label (A on
- * BTN_SOUTH, B on BTN_EAST) and with Capture on BTN_Z, which keeps it off the standard rule. It is
- * mapped by position like the console's own pads: the bottom button (B) is Cross, the right one
- * (A) Circle. Capture is Create, + Options, Home PS, and Minus the touchpad click it lacks. ZL/ZR
- * are buttons only: they count as fully pressed triggers. */
+/* A Nintendo Switch Pro Controller as observed on LG webOS 11 (OLED48C55LA): the TV reports A on
+ * 0x130 (BTN_SOUTH/BTN_A), B on 0x131 (BTN_EAST/BTN_B), X on 0x133, Y on 0x134 and Capture on
+ * 0x135 (BTN_Z), which keeps it off the standard rule (note: upstream mainline hid-nintendo reports
+ * B on BTN_SOUTH and A on BTN_EAST instead; no raw probe log is committed yet). Hotaru maps the
+ * face buttons by physical position like a PlayStation pad: B (bottom) is Cross, A (right) Circle,
+ * Y (left) Square, X (top) Triangle. Capture is Create, Plus Options, Home PS, Minus the touchpad
+ * click it lacks, and ZL/ZR are buttons only, counting as fully pressed triggers. */
 static int nintendo_key(int code) {
     switch (code) {
         case 0x131: return 0x131; /* B, bottom  Cross    */
@@ -272,6 +280,8 @@ static uint8_t g_ds3_dpad; /* the DS3's D-pad buttons held (no hat switch: they 
 static lv_key_t g_dpad_key;
 static Uint32 g_dpad_next, g_last_tick;
 static char g_pad_path[512], g_pad_name[160];
+static uint16_t g_pad_vendor;
+static pad_kind_t g_pad_kind = PAD_KIND_DS4;
 static bool g_pad_seen; /* attached at least once: offline vs never found */
 /* what the node offers: a DualSense on webOS 6 has neither (no EV_FF, no ABS_MT_*), a DualShock 4 both */
 static bool g_can_rumble, g_can_touch;
@@ -300,6 +310,7 @@ static Uint32 g_pad_next_scan, g_pad_next_health;
 
 pad_state_t gamepad_state(void) { return g_pad_fd >= 0 ? PAD_ONLINE : g_pad_seen ? PAD_OFFLINE : PAD_NONE; }
 const char *gamepad_name(void) { return g_pad_name; }
+pad_kind_t gamepad_kind(void) { return g_pad_kind; }
 
 static void notify_state(void) {
     if (g_in.hooks.pad_changed) g_in.hooks.pad_changed(gamepad_state());
@@ -609,8 +620,11 @@ static uint16_t touch_scale(const axis_t *a, int v, int top) {
  * better one that turns up later takes over. */
 #define PAD_HELD_MAX   4
 #define PAD_RECHECK_MS 3000 /* attached: look for a better or an extra controller this often */
-static int g_held_fd[PAD_HELD_MAX] = { -1, -1, -1, -1 };
-static char g_held_path[PAD_HELD_MAX][512];
+static struct {
+    bool used;
+    int fd;
+    char path[512];
+} g_held[PAD_HELD_MAX];
 static Uint32 g_pad_next_recheck;
 static unsigned g_nodes_sig; /* the event nodes input_dir() listed at the last look */
 static int g_relooks;        /* looks left after a change: a new node can take a moment to open */
@@ -662,9 +676,13 @@ static unsigned dir_sig(const char *dir, unsigned h) {
 }
 static unsigned nodes_sig(void) { return dir_sig(sys_input_dir(), dir_sig(input_dir(), 2166136261u) * 2654435761u); }
 
-static int pad_rank(const char *name) {
+static int pad_rank(const char *name, uint16_t vendor) {
     if (strstr(name, "DualSense")) return 0;
-    if (strstr(name, "Wireless Controller")) return 1; /* a DualShock 4 on hid-sony or uhid */
+    /* DualShock 4: "Wireless Controller" over Bluetooth, "Sony ... Wireless Controller" over USB;
+     * requiring Sony's vendor id (or exact BT name if EVIOCGID gave 0) keeps "Xbox Wireless Controller" out */
+    if ((vendor == VENDOR_SONY && strstr(name, "Wireless Controller")) ||
+        (vendor == 0 && strcmp(name, "Wireless Controller") == 0))
+        return 1;
     if (strstr(name, "PLAYSTATION(R)3")) return 2;
     return 3;
 }
@@ -689,11 +707,13 @@ static int pick_pad(char *best, size_t cap, int *count) {
         if (fd < 0) continue;
         char name[160] = { 0 };
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+        struct input_id id = { 0 };
         bool pad = !is_tv_node(name) && looks_like_gamepad(fd);
+        if (pad && ioctl(fd, EVIOCGID, &id) < 0) id.vendor = 0;
         close(fd);
         if (!pad) continue;
         (*count)++;
-        int r = pad_rank(name);
+        int r = pad_rank(name, id.vendor);
         if (r < rank) {
             rank = r;
             snprintf(best, cap, "%s", path);
@@ -705,17 +725,16 @@ static int pick_pad(char *best, size_t cap, int *count) {
 
 static bool held(const char *path) {
     for (int i = 0; i < PAD_HELD_MAX; i++)
-        if (g_held_fd[i] >= 0 && !strcmp(g_held_path[i], path)) return true;
+        if (g_held[i].used && !strcmp(g_held[i].path, path)) return true;
     return false;
 }
 
 /* a held controller's fd, out of its slot (still grabbed): -1 when the path is not held */
 static int take_held(const char *path) {
     for (int i = 0; i < PAD_HELD_MAX; i++)
-        if (g_held_fd[i] >= 0 && !strcmp(g_held_path[i], path)) {
-            int fd = g_held_fd[i];
-            g_held_fd[i] = -1;
-            return fd;
+        if (g_held[i].used && !strcmp(g_held[i].path, path)) {
+            g_held[i].used = false;
+            return g_held[i].fd;
         }
     return -1;
 }
@@ -724,15 +743,15 @@ static int take_held(const char *path) {
  * sees its buttons in between (they would turn into arrow keys that stay pressed in the UI) */
 static bool hold_fd(int fd, const char *path) {
     for (int i = 0; i < PAD_HELD_MAX; i++)
-        if (g_held_fd[i] < 0) {
-            g_held_fd[i] = fd;
-            snprintf(g_held_path[i], sizeof(g_held_path[i]), "%s", path);
+        if (!g_held[i].used) {
+            g_held[i].used = true;
+            g_held[i].fd = fd;
+            snprintf(g_held[i].path, sizeof(g_held[i].path), "%s", path);
             return true;
         }
     return false;
 }
 
-/* grab every other controller, so webOS does not turn its buttons into arrow keys */
 /* nothing on the controller is held: no button, the D-pad at rest and both sticks near the middle. A
  * grab while webOS has a press from it keeps the release from webOS, which then repeats that key
  * for good, also in its home screen and in other apps after Hotaru closed (Right, on an OLED48C55LA).
@@ -765,6 +784,7 @@ static bool pad_idle(int fd, const char *path) {
 
 static bool g_hold_busy; /* hold_others() skipped a controller that was in use: look again */
 
+/* grab every other controller, so webOS does not turn its buttons into arrow keys */
 static void hold_others(void) {
     const char *in_dir = input_dir();
     DIR *d = opendir(in_dir);
@@ -776,7 +796,7 @@ static void hold_others(void) {
         if (!strcmp(path, g_pad_path) || held(path)) continue;
         int slot = -1;
         for (int i = 0; i < PAD_HELD_MAX && slot < 0; i++)
-            if (g_held_fd[i] < 0) slot = i;
+            if (!g_held[i].used) slot = i;
         if (slot < 0) break;
         int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) continue;
@@ -803,8 +823,9 @@ static void hold_others(void) {
             close(fd);
             continue;
         }
-        g_held_fd[slot] = fd;
-        snprintf(g_held_path[slot], sizeof(g_held_path[slot]), "%s", path);
+        g_held[slot].used = true;
+        g_held[slot].fd = fd;
+        snprintf(g_held[slot].path, sizeof(g_held[slot].path), "%s", path);
         log_msg("gamepad %s \"%s\" held, not used (one controller at a time)", path, name);
         keys_reset_soon(); /* webOS may have read it before the grab, as with the one in use */
         log_event(LOG_OK, "INPUT", "Two controllers: using %s", g_pad_name);
@@ -816,12 +837,12 @@ static void hold_others(void) {
 static void drain_held(void) {
     struct input_event ev;
     for (int i = 0; i < PAD_HELD_MAX; i++) {
-        if (g_held_fd[i] < 0) continue;
+        if (!g_held[i].used) continue;
         ssize_t n;
-        while ((n = read(g_held_fd[i], &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {}
+        while ((n = read(g_held[i].fd, &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {}
         if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
-            close(g_held_fd[i]);
-            g_held_fd[i] = -1;
+            close(g_held[i].fd);
+            g_held[i].used = false;
         }
     }
 }
@@ -858,9 +879,7 @@ bool gamepad_try_acquire(void) {
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
         /* the TV's own nodes: "LGE ..." / "LG ..." and, on webOS 11, the virtual "Smart Remote RCU Input"
          * (keys 0x100..0x153 and ABS_X/Y, so it passes looks_like_gamepad) */
-        bool lg = strncmp(name, "LGE", 3) == 0 || strncmp(name, "LG ", 3) == 0 ||
-                  strcmp(name, "Smart Remote RCU Input") == 0,
-             pad = !lg && looks_like_gamepad(fd);
+        bool lg = is_tv_node(name), pad = !lg && looks_like_gamepad(fd);
         log_probe("pad: %s \"%s\": %s", path, name, lg ? "the TV's own, skipped" : pad ? "a gamepad" : "not a gamepad");
         if (!pad || (want[0] && strcmp(path, want) != 0)) { /* not a pad, or not the best of several */
             close(fd);
@@ -874,14 +893,21 @@ bool gamepad_try_acquire(void) {
         bool std = ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 && GETBIT(keys, BTN_THUMBR) &&
                    !GETBIT(keys, BTN_Z) && !GETBIT(keys, BTN_C);
         struct input_id id = { 0 };
-        bool nintendo = ioctl(fd, EVIOCGID, &id) >= 0 && id.vendor == 0x057e && GETBIT(keys, BTN_THUMBR);
+        bool have_id = ioctl(fd, EVIOCGID, &id) >= 0;
+        bool nintendo = have_id && id.vendor == VENDOR_NINTENDO && GETBIT(keys, BTN_THUMBR);
         g_layout = LAYOUT_UHID;
         if (std) g_layout = LAYOUT_STD;
         else if (nintendo) g_layout = LAYOUT_NINTENDO;
         else if (strstr(name, "PLAYSTATION(R)3")) g_layout = LAYOUT_DS3;
+        g_pad_vendor = have_id ? id.vendor : 0;
+        /* One classification for layout, kind, UI title, art and menu chord hint */
+        if (strstr(name, "DualSense")) g_pad_kind = PAD_KIND_DUALSENSE;
+        else if (strstr(name, "PLAYSTATION(R)3")) g_pad_kind = PAD_KIND_DS3;
+        else if (g_layout == LAYOUT_NINTENDO) g_pad_kind = PAD_KIND_SWITCH_PRO;
+        else g_pad_kind = PAD_KIND_DS4;
         log_msg("gamepad %s: %s layout", path,
                 g_layout == LAYOUT_STD        ? "standard Linux (BTN_THUMBR, no BTN_C/Z)"
-                : g_layout == LAYOUT_NINTENDO ? "hid-nintendo (Switch Pro Controller), by position"
+                : g_layout == LAYOUT_NINTENDO ? "Switch Pro Controller (vendor 0x057e), mapped by position"
                 : g_layout == LAYOUT_DS3      ? "hid-sony Sixaxis (DualShock 3)"
                                               : "LG uhid");
         if (adopted) log_msg("gamepad %s \"%s\" taken from the held ones, still grabbed", path, name);
@@ -985,11 +1011,15 @@ bool gamepad_try_acquire(void) {
     return g_pad_fd >= 0;
 }
 
-/* drop the pad and reset transient input so nothing stays held */
-/* hold: a better controller took over, so this one is held, still grabbed, and not let go */
+/* Drop the pad and reset transient input so nothing stays held. With hold=true (a better
+ * controller took over), the fd stays grabbed in the held list, its rumble effect is removed
+ * because the fd stays open, and the swap stays quiet (no offline error or PAD_OFFLINE state). */
 static void gamepad_drop(const char *why, bool hold) {
     if (g_pad_fd < 0) return;
-    if (!hold || !hold_fd(g_pad_fd, g_pad_path)) {
+    bool kept = hold && hold_fd(g_pad_fd, g_pad_path);
+    if (kept) {
+        if (g_ff_id >= 0) ioctl(g_pad_fd, EVIOCRMFF, g_ff_id);
+    } else {
         ioctl(g_pad_fd, EVIOCGRAB, 0);
         close(g_pad_fd);
     }
@@ -1002,7 +1032,7 @@ static void gamepad_drop(const char *why, bool hold) {
     g_dpad_key = 0;
     memset(&g_pad, 0, sizeof(g_pad)); /* nothing stays held on the console side either */
     memset(&g_chord, 0, sizeof(g_chord));
-    g_ff_id = -1; /* the effect dies with the fd */
+    g_ff_id = -1; /* removed above when held, or dead with the closed fd */
     g_rum_l = g_rum_r = 0;
     g_can_rumble = g_can_touch = false;
     g_lx.value = (g_lx.min + g_lx.max) / 2;
@@ -1012,9 +1042,13 @@ static void gamepad_drop(const char *why, bool hold) {
     g_l2.value = g_l2.min;
     g_r2.value = g_r2.min;
     g_pad_next_scan = SDL_GetTicks() + PAD_RESCAN_MS;
-    log_msg("gamepad %s lost: %s", g_pad_path, why);
-    log_event(LOG_ERR, "INPUT", "gamepad offline");
-    notify_state();
+    if (kept) {
+        log_msg("gamepad %s parked: %s", g_pad_path, why);
+    } else {
+        log_msg("gamepad %s lost: %s", g_pad_path, why);
+        log_event(LOG_ERR, "INPUT", "gamepad offline");
+        notify_state();
+    }
 }
 
 static bool gamepad_healthy(void) {
@@ -1285,11 +1319,15 @@ void gamepad_tick(void) {
             char want[512];
             int rank = pick_pad(want, sizeof(want), &count);
             log_probe("pad: nodes changed, %d controller(s), best %s (rank %d, using rank %d)", count,
-                      want[0] ? want : "none", rank, pad_rank(g_pad_name));
-            if (want[0] && strcmp(want, g_pad_path) != 0 && rank < pad_rank(g_pad_name)) {
+                      want[0] ? want : "none", rank, pad_rank(g_pad_name, g_pad_vendor));
+            if (want[0] && strcmp(want, g_pad_path) != 0 && rank < pad_rank(g_pad_name, g_pad_vendor)) {
                 log_msg("gamepad: %s is preferred over %s", want, g_pad_path);
                 gamepad_drop("a PlayStation controller took over", true);
-                g_pad_next_scan = now; /* pick it at once */
+                if (gamepad_try_acquire()) {
+                    log_event(LOG_OK, "INPUT", "gamepad switched: %s \"%s\"", g_pad_path, g_pad_name);
+                } else {
+                    notify_state(); /* new pad could not be acquired yet: offline until the next scan */
+                }
                 return;
             }
             if (count > 1) {

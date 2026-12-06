@@ -50,6 +50,95 @@
 #define POISON 0xff00ff00u /* what the draw buffer holds before LVGL draws: unpainted pixels show it */
 static uint32_t *fb;
 static int g_fail;
+static int g_pad_offline_events;
+static void test_pad_changed(pad_state_t state) {
+    if (state == PAD_OFFLINE) g_pad_offline_events++;
+    ui_set_pad_state(state);
+}
+
+#define SHIM_TRACK_MAX 32
+static struct {
+    bool used;
+    int fd;
+    dev_t dev;
+    ino_t ino;
+} g_shim_grabs[SHIM_TRACK_MAX];
+static struct {
+    bool used;
+    int fd;
+    dev_t dev;
+    ino_t ino;
+    int id;
+} g_shim_ff[SHIM_TRACK_MAX];
+
+void shim_record_grab(int fd, dev_t dev, ino_t ino, bool on) {
+    for (int i = 0; i < SHIM_TRACK_MAX; i++)
+        if (g_shim_grabs[i].used && g_shim_grabs[i].fd == fd) g_shim_grabs[i].used = false;
+    if (!on) return;
+    for (int i = 0; i < SHIM_TRACK_MAX; i++)
+        if (!g_shim_grabs[i].used) {
+            g_shim_grabs[i].used = true;
+            g_shim_grabs[i].fd = fd;
+            g_shim_grabs[i].dev = dev;
+            g_shim_grabs[i].ino = ino;
+            return;
+        }
+}
+
+int shim_record_ff_upload(int fd, dev_t dev, ino_t ino, int16_t id) {
+    if (id >= 0) {
+        for (int i = 0; i < SHIM_TRACK_MAX; i++)
+            if (g_shim_ff[i].used && g_shim_ff[i].fd == fd && g_shim_ff[i].id == id) return id;
+    }
+    int next = 0;
+    for (int i = 0; i < SHIM_TRACK_MAX; i++)
+        if (g_shim_ff[i].used && g_shim_ff[i].fd == fd && g_shim_ff[i].id >= next) next = g_shim_ff[i].id + 1;
+    for (int i = 0; i < SHIM_TRACK_MAX; i++)
+        if (!g_shim_ff[i].used) {
+            g_shim_ff[i].used = true;
+            g_shim_ff[i].fd = fd;
+            g_shim_ff[i].dev = dev;
+            g_shim_ff[i].ino = ino;
+            g_shim_ff[i].id = next;
+            return next;
+        }
+    return -1;
+}
+
+int shim_record_ff_remove(int fd, int id) {
+    for (int i = 0; i < SHIM_TRACK_MAX; i++)
+        if (g_shim_ff[i].used && g_shim_ff[i].fd == fd && g_shim_ff[i].id == id) {
+            g_shim_ff[i].used = false;
+            return 0;
+        }
+    return -1;
+}
+
+void shim_record_close(int fd) {
+    for (int i = 0; i < SHIM_TRACK_MAX; i++) {
+        if (g_shim_grabs[i].used && g_shim_grabs[i].fd == fd) g_shim_grabs[i].used = false;
+        if (g_shim_ff[i].used && g_shim_ff[i].fd == fd) g_shim_ff[i].used = false;
+    }
+}
+
+bool shim_grabbed(dev_t dev, ino_t ino) {
+    for (int i = 0; i < SHIM_TRACK_MAX; i++) {
+        if (!g_shim_grabs[i].used || g_shim_grabs[i].dev != dev || g_shim_grabs[i].ino != ino) continue;
+        struct stat st;
+        if (fstat(g_shim_grabs[i].fd, &st) == 0 && st.st_dev == dev && st.st_ino == ino) return true;
+    }
+    return false;
+}
+
+int shim_ff_count(dev_t dev, ino_t ino) {
+    int n = 0;
+    for (int i = 0; i < SHIM_TRACK_MAX; i++) {
+        if (!g_shim_ff[i].used || g_shim_ff[i].dev != dev || g_shim_ff[i].ino != ino) continue;
+        struct stat st;
+        if (fstat(g_shim_ff[i].fd, &st) == 0 && st.st_dev == dev && st.st_ino == ino) n++;
+    }
+    return n;
+}
 static Uint32 g_now = 1000; /* non-zero: callers treat 0 as "not started yet" */
 static char g_input_dir[512];
 
@@ -956,7 +1045,7 @@ int main(int argc, char **argv) {
         printf("== %d failure(s)\n", g_fail);
         return g_fail ? 1 : 0;
     }
-    const input_hooks_t hooks = { ui_tab_step, app_quit,          ui_set_pad_state, ui_scroll_fallback,
+    const input_hooks_t hooks = { ui_tab_step, app_quit,          test_pad_changed, ui_scroll_fallback,
                                   ui_pad_back, ui_overlay_toggle, ui_pad_shift };
     input_init(ui_group(), &hooks);
     expect(input_pad_state() == PAD_ONLINE, "startup grabs the pad");
@@ -1566,6 +1655,41 @@ int main(int argc, char **argv) {
     pad_btn(0x125); /* D-pad right: the same key path as a hat switch */
     pump(300);
     expect(home_index() == ds3_i0 + 1, "a DualShock 3's D-pad steps Home like the hat switch");
+    /* an Xbox Wireless Controller (vendor 0x045e) does not count as a DualShock 4: the DualShock 3 keeps the console */
+    {
+        char xbox_node[600];
+        snprintf(xbox_node, sizeof(xbox_node), "%s/event21", g_input_dir);
+        unlink(xbox_node);
+        mkfifo(xbox_node, 0600);
+        struct stat xbox_st;
+        bool have_xbox_st = stat(xbox_node, &xbox_st) == 0;
+        int xbox_r = open(xbox_node, O_RDONLY | O_NONBLOCK), xbox_w = open(xbox_node, O_WRONLY | O_NONBLOCK);
+        setenv("SHIM_PAD2_NODE", xbox_node, 1);
+        setenv("SHIM_PAD2_NAME", "Xbox Wireless Controller", 1);
+        setenv("SHIM_PAD2_LAYOUT", "linux", 1);
+        pump(3500);
+        expect(input_pad_kind() == PAD_KIND_DS3 && have_xbox_st && shim_grabbed(xbox_st.st_dev, xbox_st.st_ino),
+               "an Xbox Wireless Controller does not outrank a DualShock 3 and is held grabbed");
+        close(xbox_w);
+        close(xbox_r);
+        unlink(xbox_node);
+        unsetenv("SHIM_PAD2_NODE");
+        unsetenv("SHIM_PAD2_NAME");
+        unsetenv("SHIM_PAD2_LAYOUT");
+        pump(200);
+        expect(have_xbox_st && !shim_grabbed(xbox_st.st_dev, xbox_st.st_ino),
+               "the held Xbox Wireless Controller grab is released when it is gone");
+    }
+    /* a vendor 0x057e pad with a non-standard name still gets Switch Pro kind, title and art (one predicate) */
+    pad_unplug();
+    pump(100);
+    setenv("SHIM_PAD_NAME", "Nintendo Gamepad", 1);
+    setenv("SHIM_PAD_LAYOUT", "nintendo", 1);
+    pad_plug("event14");
+    pump(1800);
+    expect(input_pad_state() == PAD_ONLINE && input_pad_kind() == PAD_KIND_SWITCH_PRO &&
+               strcmp(input_pad_title(), "Switch Pro Controller") == 0 && art_pad(input_pad_kind()) == ART_PAD,
+           "a vendor 0x057e pad with another name still gets Switch Pro kind, title and art");
     pad_unplug();
     pump(100);
     unsetenv("SHIM_PAD_LAYOUT");
@@ -2379,6 +2503,8 @@ int main(int argc, char **argv) {
         snprintf(ps_sys, sizeof(ps_sys), "%s/%s", g_sys_input_dir, ps_name);
         unlink(pro_node);
         mkfifo(pro_node, 0600);
+        struct stat pro_st;
+        bool have_pro_st = stat(pro_node, &pro_st) == 0;
         int pro_r = open(pro_node, O_RDONLY | O_NONBLOCK), pro_w = open(pro_node, O_WRONLY | O_NONBLOCK);
         setenv("SHIM_PAD2_NODE", pro_node, 1);
         setenv("SHIM_PAD2_NAME", "Pro Controller", 1);
@@ -2387,8 +2513,10 @@ int main(int argc, char **argv) {
         pump(3500);
         if (write(pro_w, pev, sizeof(pev[0])) != (ssize_t)sizeof(pev[0])) printf("pro write failed\n");
         pump(80);
-        expect(input_pad_kind() != PAD_KIND_SWITCH_PRO && !(session_last_pad()->buttons & SESSION_PAD_BTN_CROSS),
-               "a Switch Pro Controller that joins mid-stream is held: the PlayStation pad keeps the console");
+        expect(input_pad_kind() != PAD_KIND_SWITCH_PRO && !(session_last_pad()->buttons & SESSION_PAD_BTN_CROSS) &&
+                   have_pro_st && shim_grabbed(pro_st.st_dev, pro_st.st_ino),
+               "a Switch Pro Controller that joins mid-stream is grabbed and held: the PlayStation pad keeps the "
+               "console");
         pev[0].value = 0;
         if (write(pro_w, pev, sizeof(pev[0])) != (ssize_t)sizeof(pev[0])) printf("pro write failed\n");
 
@@ -2420,9 +2548,13 @@ int main(int argc, char **argv) {
                "the Switch Pro Controller stands in: B is Cross, A Circle, ZL a full L2, Minus the touchpad click");
         for (int i = 0; i < 4; i++) keys[i].value = 0;
         if (write(pro_w, keys, sizeof(keys)) != (ssize_t)sizeof(keys)) printf("pro write failed\n");
+        /* rumble the stand-in right before takeover: demoting it must remove its FF effect */
+        input_rumble(180, 90);
         pump(80);
+        bool pro_rumbling = have_pro_st && shim_ff_count(pro_st.st_dev, pro_st.st_ino) == 1;
 
-        /* the PlayStation pad comes back on its node: it takes the console again */
+        /* the PlayStation pad comes back on its node: it takes the console again, quietly */
+        int offline_before = g_pad_offline_events;
         unlink(g_node);
         mkfifo(g_node, 0600);
         g_pad_r = open(g_node, O_RDONLY | O_NONBLOCK);
@@ -2436,6 +2568,10 @@ int main(int argc, char **argv) {
         pad_ev(EV_KEY, 0x131, 0);
         pump(80);
         expect(back, "the PlayStation pad that comes back mid-stream takes the console from the stand-in");
+        expect(pro_rumbling && have_pro_st && shim_ff_count(pro_st.st_dev, pro_st.st_ino) == 0 &&
+                   shim_grabbed(pro_st.st_dev, pro_st.st_ino),
+               "a demoted controller drops its rumble effect while staying grabbed");
+        expect(g_pad_offline_events == offline_before, "a planned takeover does not notify PAD_OFFLINE to the UI");
         close(pro_w);
         close(pro_r);
         unlink(pro_node);
@@ -2443,6 +2579,8 @@ int main(int argc, char **argv) {
         unsetenv("SHIM_PAD2_NAME");
         unsetenv("SHIM_PAD2_LAYOUT");
         pump(200);
+        expect(have_pro_st && !shim_grabbed(pro_st.st_dev, pro_st.st_ino),
+               "the held Switch Pro Controller's grab is released when it is gone");
     }
 
     /* Back over the stream raises the stream menu: per-pixel alpha (display_set_video turns on

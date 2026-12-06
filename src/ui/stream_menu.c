@@ -182,7 +182,7 @@ void stream_menu_open(bool open) {
             lv_obj_center(art_box(g.art_box, art_console(h->ps5), 80, 80));
             lv_label_set_text(g.name, h->name);
         }
-        pad_art_set(art_pad(input_pad_name()));
+        pad_art_set(art_pad(input_pad_kind()));
         values_refresh();
         tick_cb(NULL);
         lv_label_set_text(g.note, "");

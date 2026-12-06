@@ -1,7 +1,7 @@
 /* input/input.h - all user input, fed into LVGL.
  *
- * Sources: the TV remote (SDL key events -> LVGL keypad indev) and a
- * DualShock 4, DualShock 3 or DualSense read straight from evdev (EVIOCGRAB, hotplug-aware). The pad:
+ * Sources: the TV remote (SDL key events -> LVGL keypad indev) and a DualShock 4,
+ * DualShock 3, DualSense or Switch Pro Controller read straight from evdev (EVIOCGRAB, hotplug-aware). The pad:
  *   D-pad       -> keypad keys, same queue as the remote, auto-repeat
  *   left stick  -> the same keys as the D-pad (a second D-pad, with repeat)
  *   Cross       -> ENTER
@@ -95,8 +95,8 @@ void input_remote_text(const char *utf8); /* SDL_TEXTINPUT: USB/desktop keyboard
 pad_state_t input_pad_state(void);
 const char *input_pad_name(void); /* the attached controller's name, "" if none */
 pad_kind_t input_pad_kind(void);  /* which controller it is; a DualShock 4 when none is attached */
-const char *input_pad_title(
-    void); /* "DualShock 4", "DualShock 3", "DualSense" or "Switch Pro Controller", for the UI and the log */
+/* "DualShock 4", "DualShock 3", "DualSense" or "Switch Pro Controller", for the UI and the log */
+const char *input_pad_title(void);
 /* its battery, 0..100; false when the controller reports none. On webOS 6 only the DualShock 4
  * does (hid-sony publishes it in sysfs); a DualSense there is hid-generic and has no battery node.
  * webOS 11's hid-playstation publishes the DualSense's too. */

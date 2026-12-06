@@ -21,6 +21,8 @@
 #include <stdint.h>
 #include <lvgl.h>
 
+#include "../input/input.h"
+
 /* ART_UNKNOWN: a console yet to be added, a question mark on its lid */
 typedef enum { ART_PS5, ART_PS4, ART_DS4, ART_DS3, ART_DUALSENSE, ART_UNKNOWN, ART_PAD, ART__N } art_id_t;
 
@@ -48,8 +50,8 @@ const lv_img_dsc_t *art_img(art_id_t id, lv_coord_t h);                       /*
 lv_obj_t *art_create(lv_obj_t *parent, art_id_t id, lv_coord_t h);            /* an lv_img, pivot in the centre */
 lv_obj_t *art_box(lv_obj_t *parent, art_id_t id, lv_coord_t w, lv_coord_t h); /* the largest that fits */
 art_id_t art_console(bool ps5);
-/* the DualSense's, DualShock 3's, a plain one for a pad that is not Sony's, or else the DualShock 4's drawing */
-art_id_t art_pad(const char *pad_name);
+/* the DualSense's, DualShock 3's, Switch Pro Controller's (ART_PAD), or DualShock 4's drawing */
+art_id_t art_pad(pad_kind_t kind);
 /* the account's avatar at an ART_AVATAR_* side; NULL while there is none (the initials stay), or for another side */
 const art_avatar_t *art_avatar(const uint8_t account_id[8], lv_coord_t side);
 

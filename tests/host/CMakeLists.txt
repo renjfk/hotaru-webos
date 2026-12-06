@@ -18,7 +18,8 @@ target_compile_definitions(lvgl PUBLIC SDL_GetTicks=hotaru_test_ticks)
 file(GLOB_RECURSE SRC CONFIGURE_DEPENDS ${APP}/src/*.c)
 list(FILTER SRC EXCLUDE REGEX "/src/main\\.c$|/src/platform/display\\.c$")
 add_executable(host-tests harness.c ${SRC})
-target_compile_definitions(host-tests PRIVATE INPUT_DIR="${CMAKE_BINARY_DIR}/devinput"
+target_compile_definitions(host-tests PRIVATE HOTARU_HOST_TESTS
+                                              INPUT_DIR="${CMAKE_BINARY_DIR}/devinput"
                                               SYS_INPUT_DIR="${CMAKE_BINARY_DIR}/sys/class/input"
                                               SHOTS_DIR="${CMAKE_BINARY_DIR}/shots"
                                               CONFIG_DIR="${CMAKE_BINARY_DIR}/config"

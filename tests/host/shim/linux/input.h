@@ -76,11 +76,22 @@ struct ff_effect {
 #include <string.h>
 #include <errno.h>
 #include <sys/stat.h>
+#ifdef HOTARU_HOST_TESTS
+#include <unistd.h>
+void shim_record_grab(int fd, dev_t dev, ino_t ino, bool on);
+int shim_record_ff_upload(int fd, dev_t dev, ino_t ino, int16_t id);
+int shim_record_ff_remove(int fd, int id);
+void shim_record_close(int fd);
+bool shim_grabbed(dev_t dev, ino_t ino);
+int shim_ff_count(dev_t dev, ino_t ino);
+#endif
 
 static int shim_ioctl(int fd, unsigned long req, ...) {
     va_list ap;
     va_start(ap, req);
-    void *arg = va_arg(ap, void *);
+    bool int_arg = req == EVIOCGRAB || req == EVIOCRMFF;
+    int iarg = int_arg ? va_arg(ap, int) : 0;
+    void *arg = int_arg ? NULL : va_arg(ap, void *);
     va_end(ap);
     struct stat st;
     if (fstat(fd, &st) < 0) {
@@ -99,7 +110,7 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         layout = getenv("SHIM_PAD2_LAYOUT");
         name_env = getenv("SHIM_PAD2_NAME");
     }
-    bool nintendo = layout && !strcmp(layout, "nintendo"); /* hid-nintendo: labels, Capture on BTN_Z */
+    bool nintendo = layout && !strcmp(layout, "nintendo"); /* Switch Pro on LG webOS 11: Capture on BTN_Z */
     /* SHIM_TOUCH_NODE names the FIFO that plays webOS 11's DualSense touchpad node: "<pad name>
      * Touchpad", BTN_LEFT and ABS_MT_* (1920 x 1080), no gamepad buttons */
     const char *touch_node = getenv("SHIM_TOUCH_NODE");
@@ -112,6 +123,14 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
     struct stat st_motion;
     bool motion = motion_node && stat(motion_node, &st_motion) == 0 && st_motion.st_ino == st.st_ino &&
                   st_motion.st_dev == st.st_dev;
+    if (req == EVIOCGRAB) {
+#ifdef HOTARU_HOST_TESTS
+        shim_record_grab(fd, st.st_dev, st.st_ino, iarg != 0);
+#else
+        (void)iarg;
+#endif
+        return 0;
+    }
     if (req == 0x2100) { /* EVIOCGUNIQ: one controller, one Bluetooth address on all its nodes; */
         static const char uniq[] = "02:aa:bb:cc:dd:ee"; /* SHIM_TOUCH_UNIQ makes the touchpad another pad's */
         const char *other = getenv(motion ? "SHIM_MOTION_UNIQ" : "SHIM_TOUCH_UNIQ");
@@ -134,7 +153,6 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
             snprintf(arg, 160, "%s Motion Sensors", pad_name);
             return 0;
         }
-        if (req == 0x3000) return 0;
         if (req >= 0x4000 && req < 0x4040) {
             struct input_absinfo *ai = arg;
             memset(ai, 0, sizeof(*ai));
@@ -164,7 +182,6 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
             snprintf(arg, 160, "%s Touchpad", pad_name);
             return 0;
         }
-        if (req == 0x3000) return 0;
         if (req >= 0x4000 && req < 0x4040) {
             struct input_absinfo *ai = arg;
             memset(ai, 0, sizeof(*ai));
@@ -216,11 +233,37 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         ((unsigned char *)arg)[FF_RUMBLE / 8] |= 1 << (FF_RUMBLE % 8);
         return 0;
     }
+    if (req == EVIOCSFF) {
+        if (ds3 || (dualsense && !(layout && !strcmp(layout, "linux")))) {
+            errno = EINVAL;
+            return -1;
+        }
+        struct ff_effect *e = arg;
+#ifdef HOTARU_HOST_TESTS
+        int id = shim_record_ff_upload(fd, st.st_dev, st.st_ino, e->id);
+        if (id < 0) {
+            errno = ENOSPC;
+            return -1;
+        }
+        e->id = (int16_t)id;
+#else
+        if (e->id < 0) e->id = 0;
+#endif
+        return 0;
+    }
+    if (req == EVIOCRMFF) {
+#ifdef HOTARU_HOST_TESTS
+        if (shim_record_ff_remove(fd, iarg) < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+#endif
+        return 0;
+    }
     if (req == 0x2000) {
         strcpy(arg, name);
         return 0;
     }
-    if (req == 0x3000) return 0;
     if (req >= 0x4000 && req < 0x4040) {
         struct input_absinfo *ai = arg;
         memset(ai, 0, sizeof(*ai));
@@ -255,8 +298,16 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
     if (req == EVIOCGID) {
         struct input_id *id = arg;
         id->bustype = 5;
-        id->vendor = nintendo ? 0x057e : 0x054c;
-        id->product = nintendo ? 0x2009 : 0x09cc;
+        if (nintendo) {
+            id->vendor = 0x057e;
+            id->product = 0x2009;
+        } else if (strstr(name, "Xbox")) {
+            id->vendor = 0x045e;
+            id->product = 0x0b13;
+        } else {
+            id->vendor = 0x054c;
+            id->product = 0x09cc;
+        }
         id->version = 0x8100;
         return 0;
     }
@@ -264,3 +315,10 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
     return -1;
 }
 #define ioctl shim_ioctl
+#ifdef HOTARU_HOST_TESTS
+static int shim_close(int fd) {
+    shim_record_close(fd);
+    return close(fd);
+}
+#define close shim_close
+#endif
