@@ -87,9 +87,9 @@ assets/             app icons; devices/ the console and pad art the app loads at
   discovery hears other consoles) goes over PSN at once, a MAC at a new address updates the entry. It is paused
   while streaming
 - The simulation (`chiaki/session.c`) has conventions the tests rely on: PIN `00000000` and the code `fail` fail,
-  an address ending in ".99" asks for the login PIN, ".98" never answers, ".97" sleeps until woken, a console asked
-  to rest stays in standby until woken, and an unpaired "PS5-240" answers at 192.168.1.240 (an entry with its MAC
-  has moved there)
+  an address ending in ".99" asks for the login PIN, ".98" never answers, ".97" sleeps until woken, ".96" meets a
+  TV that refuses its video decoder (a `media_refused` quit, never a PSN fallback), a console asked to rest stays in
+  standby until woken, and an unpaired "PS5-240" answers at 192.168.1.240 (an entry with its MAC has moved there)
 - Config mutators only change memory: save afterwards (`config_save()`, or `app_settings_changed()` for debounced
   settings edits); `app_*` re-reads the host list after its own changes
 
@@ -192,7 +192,8 @@ scripts/tv.sh install && scripts/tv.sh launch --probe && scripts/tv.sh log -f
 - **Device art** comes from `design/menu/art/`, scaled by `scripts/make-device-art.sh` into `assets/devices/`; the
   ipk installs it next to the binary. The app icon is a checked-in PNG with the glyph only: the launcher draws the
   tile in `appinfo.json` `iconColor`
-- **Logs**: no journald or stdout on the TV, only `/tmp/hotaru.log` (truncated per launch). Probe mode
+- **Logs**: no journald or stdout on the TV, only `/tmp/hotaru.log` (a new one per launch; the previous launch's
+  is kept as `/tmp/hotaru.log.1`, so a run that crashed is still there after the relaunch). Probe mode
   (`log_probe()`) is for what only the TV can answer; keep it off the hot paths unless throttled
 - **Config**: `$HOTARU_CONFIG_DIR/hotaru.conf`, else `$HOME/conf/hotaru.conf` on the TV (the app's directory), else
   `/tmp/hotaru`. Mode 0600: it holds pairing keys and PSN tokens. Whether it survives an update: `TODO(path)`.

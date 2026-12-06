@@ -84,6 +84,7 @@ static struct {
 
 static struct {
     bool initialized, loaded;
+    bool audio; /* the PCM output is open: a v1 TV whose audio open is refused keeps the picture */
     uint64_t loaded_ms;
     bool video_error_logged, audio_error_logged;
 } g;
@@ -183,43 +184,81 @@ static void v1_place(int width, int height) {
     }
 }
 
-bool ndl_open(const stream_settings_t *stream) {
-    if (g.loaded) return true;
-    if (!stream || !api_load()) return false;
-    const ndl_api_t *a = &g_api.api;
-    const ndl_common_t *c = &g_api.common;
-    if (!g.initialized) {
-        const char *appid = getenv("APPID");
-        if (!appid || !*appid) appid = "com.renjfk.hotaru";
-        int r = c->init(appid, NULL);
-        if (r != 0) {
-            log_event(LOG_ERR, "NDL", "DirectMediaInit failed: %s", c->error());
-            return false;
-        }
-        g.initialized = true;
-        log_event(LOG_OK, "NDL", "DirectMediaInit ok (%s)", appid);
+/* what the TV says about its last failed call (NDL_DirectMediaGetError, in both generations) */
+static const char *ndl_error(void) {
+    const char *e = g_api.common.error ? g_api.common.error() : NULL;
+    return e && *e ? e : "no detail";
+}
+
+static bool media_init(void) {
+    if (g.initialized) return true;
+    const char *appid = getenv("APPID");
+    if (!appid || !*appid) appid = "com.renjfk.hotaru";
+    int r = g_api.common.init(appid, NULL);
+    if (r != 0) {
+        log_event(LOG_ERR, "NDL", "DirectMediaInit failed (%d): %s", r, ndl_error());
+        return false;
     }
+    g.initialized = true;
+    log_event(LOG_OK, "NDL", "DirectMediaInit ok (%s)", appid);
+    return true;
+}
+
+static void media_quit(void) {
+    if (!g.initialized) return;
+    g_api.common.quit();
+    g.initialized = false;
+}
+
+/* A refused DirectVideoOpen (-1) is what a webOS 4 TV answered after earlier runs crashed inside
+ * NDL_DirectAudioOpen (issue #29): it kept their plane until it was unplugged. Before giving up, hand back
+ * whatever this process holds (DirectMediaQuit), start the library again and ask once more. Whether that ever
+ * frees the plane is unproven: both attempts are logged with the TV's own error text, so the log says. */
+#define V1_VIDEO_TRIES 2
+static bool v1_video_open(int width, int height) {
+    for (int attempt = 1; attempt <= V1_VIDEO_TRIES; attempt++) {
+        if (attempt > 1) {
+            log_msg("ndl: DirectMediaQuit, then DirectMediaInit again before the next DirectVideoOpen");
+            media_quit();
+            if (!media_init()) return false;
+        }
+        log_msg("ndl: v1 DirectVideoOpen %dx%d H.264 (attempt %d of %d)", width, height, attempt, V1_VIDEO_TRIES);
+        int r = ndl_v1_video_open(width, height);
+        if (r == 0) return true;
+        log_event(LOG_ERR, "NDL", "DirectVideoOpen failed (%d, attempt %d of %d): %s", r, attempt, V1_VIDEO_TRIES,
+                  ndl_error());
+    }
+    return false;
+}
+
+ndl_result_t ndl_open(const stream_settings_t *stream) {
+    if (g.loaded) return NDL_OPEN_OK;
+    if (!stream || !api_load()) return NDL_OPEN_FAILED;
+    const ndl_api_t *a = &g_api.api;
+    if (!media_init()) return g_api.kind == NDL_V1 ? NDL_OPEN_REFUSED : NDL_OPEN_FAILED;
 
     if (g_api.kind == NDL_V1) { /* no load step: video and audio are opened one by one */
-        int r = ndl_v1_video_open((int)stream->width, (int)stream->height);
-        if (r != 0) {
-            log_event(LOG_ERR, "NDL", "DirectVideoOpen failed (%d)", r);
-            return false;
-        }
-        v1_place((int)stream->width, (int)stream->height);
-        r = ndl_v1_audio_open(2, NDL_AUDIO_RATE);
-        if (r != 0) {
-            log_event(LOG_ERR, "NDL", "DirectAudioOpen failed (%d)", r);
-            ndl_v1_video_close();
-            return false;
-        }
         g_hdr = false;
         g_hdr_done = true; /* v1 has no DirectVideoSetHDRInfo: the picture stays SDR */
+        g_hdr_frames = 0;
+        if (!v1_video_open((int)stream->width, (int)stream->height)) {
+            media_quit(); /* a refusal leaves nothing open */
+            return NDL_OPEN_REFUSED;
+        }
+        v1_place((int)stream->width, (int)stream->height);
+        /* a k5lp TV crashes inside this call (issue #29): the line before it is the last one such a run leaves */
+        log_msg("ndl: v1 DirectAudioOpen PCM %d Hz stereo (a log that ends here crashed inside it)", NDL_AUDIO_RATE);
+        int r = ndl_v1_audio_open(2, NDL_AUDIO_RATE);
+        g.audio = r == 0;
+        if (!g.audio) log_event(LOG_WARN, "NDL", "No sound: DirectAudioOpen failed (%d): %s", r, ndl_error());
         g.loaded = true;
         g.loaded_ms = now_ms();
-        log_event(LOG_OK, "NDL", "%dx%d H.264 + PCM %d Hz stereo (v1 API)", stream->width, stream->height,
-                  NDL_AUDIO_RATE);
-        return true;
+        g.video_error_logged = g.audio_error_logged = false;
+        if (g.audio)
+            log_event(LOG_OK, "NDL", "%dx%d H.264 + PCM %d Hz stereo (v1 API)", stream->width, stream->height,
+                      NDL_AUDIO_RATE);
+        else log_event(LOG_OK, "NDL", "%dx%d H.264, no sound (v1 API)", stream->width, stream->height);
+        return NDL_OPEN_OK;
     }
 
     NDL_DIRECTMEDIA_DATA_INFO_T info;
@@ -235,33 +274,31 @@ bool ndl_open(const stream_settings_t *stream) {
 
     int r = a->load(&info, load_cb);
     if (r != 0) {
-        log_event(LOG_ERR, "NDL", "DirectMediaLoad failed: %s", c->error());
-        return false;
+        log_event(LOG_ERR, "NDL", "DirectMediaLoad failed: %s", ndl_error());
+        return NDL_OPEN_FAILED;
     }
     g_hdr = (stream->hdr || stream->codec == CODEC_H265_HDR);
     g_hdr_done = false;
     g_hdr_frames = 0;
     g.loaded = true;
+    g.audio = true; /* v2 loads the picture and the sound together */
     g.loaded_ms = now_ms();
+    g.video_error_logged = g.audio_error_logged = false;
     log_event(LOG_OK, "NDL", "%dx%d %s%s + PCM %d Hz stereo", stream->width, stream->height,
               stream->codec == CODEC_H264 ? "H.264" : "H.265", g_hdr ? " HDR" : "", NDL_AUDIO_RATE);
-    return true;
+    return NDL_OPEN_OK;
 }
 
 void ndl_close(void) {
     const ndl_api_t *a = &g_api.api;
     if (g.loaded && g_api.kind == NDL_V1) {
-        ndl_v1_audio_close();
+        if (g.audio) ndl_v1_audio_close();
         ndl_v1_video_close();
-        g.loaded = false;
     } else if (g.loaded) {
         a->unload();
-        g.loaded = false;
     }
-    if (g.initialized) {
-        g_api.common.quit();
-        g.initialized = false;
-    }
+    g.loaded = g.audio = false;
+    media_quit();
 }
 
 /* ---------- HDR10 ----------
@@ -408,7 +445,7 @@ bool ndl_push_video(const uint8_t *nal, size_t len, int64_t pts_us) {
     if (r != 0) {
         if (!g.video_error_logged) {
             g.video_error_logged = true;
-            if (g_api.kind == NDL_V1) log_event(LOG_ERR, "NDL", "DirectVideoPlay failed (%d)", r);
+            if (g_api.kind == NDL_V1) log_event(LOG_ERR, "NDL", "DirectVideoPlay failed (%d): %s", r, ndl_error());
             else log_event(LOG_ERR, "NDL", "DirectVideoPlay failed: %s", g_api.common.error());
         }
         return false;
@@ -418,14 +455,14 @@ bool ndl_push_video(const uint8_t *nal, size_t len, int64_t pts_us) {
 
 bool ndl_push_audio(const uint8_t *pcm, size_t len, int64_t pts_us) {
     (void)pts_us;
-    if (!g.loaded || !pcm || !len) return false;
+    if (!g.loaded || !g.audio || !pcm || !len) return false;
     int r = g_api.kind == NDL_V1
                 ? ndl_v1_audio_play(pcm, (unsigned int)len)
                 : g_api.api.audio_play((void *)pcm, (unsigned int)len, (long long)(now_ms() - g.loaded_ms));
     if (r != 0) {
         if (!g.audio_error_logged) {
             g.audio_error_logged = true;
-            if (g_api.kind == NDL_V1) log_event(LOG_ERR, "NDL", "DirectAudioPlay failed (%d)", r);
+            if (g_api.kind == NDL_V1) log_event(LOG_ERR, "NDL", "DirectAudioPlay failed (%d): %s", r, ndl_error());
             else log_event(LOG_ERR, "NDL", "DirectAudioPlay failed: %s", g_api.common.error());
         }
         return false;
@@ -456,9 +493,9 @@ const char *ndl_unavailable_detail(void) { return "no NDL in this build"; }
 int ndl_video_buffered(void) { return -1; }
 int ndl_audio_buffered_ms(void) { return -1; }
 
-bool ndl_open(const stream_settings_t *stream) {
+ndl_result_t ndl_open(const stream_settings_t *stream) {
     (void)stream;
-    return false;
+    return NDL_OPEN_FAILED;
 }
 void ndl_close(void) {}
 

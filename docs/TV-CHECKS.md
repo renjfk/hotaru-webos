@@ -186,10 +186,18 @@ connect (a webOS 4 TV has only the v1 API there, and a direct call to a v2 entry
 On a webOS 4 set (2018-2019, e.g. an OLED C8), start a stream. Such a TV has only the v1 NDL API (issue #7), and
 the app then plays H.264 SDR only.
 
-- **Look for** `ndl: libNDL_directmedia.so.1 has the v1 API only (webOS 4 and older): H.264 SDR at most`, then
-  `DirectMediaInit ok` and `... H.264 + PCM 48000 Hz stereo (v1 API)`: those are the lines that appear on success,
-  the `DirectVideoOpen`/`DirectAudioOpen` calls are logged only when they fail. Settings > Stream > Codec offers
-  H.264 alone, and the console is asked for H.264 SDR even if the saved settings say H.265 or HDR.
+- **Look for** `tv: chip ..., kernel ..., /dev/rtkmem ...` near the top (the chip, and whether the app can read
+  the device ss4s checks on `k3lp`/`k5lp`), `ndl: libNDL_directmedia.so.1 has the v1 API only (webOS 4 and older):
+  H.264 SDR at most`, then `DirectMediaInit ok`, `ndl: v1 DirectVideoOpen ... (attempt 1 of 2)`, `ndl: v1
+  DirectAudioOpen ...` and `... H.264 + PCM 48000 Hz stereo (v1 API)`. Failures carry the TV's own error text. A
+  refused video open is retried once after a DirectMediaQuit and a fresh init (`attempt 2 of 2`); if that fails too
+  the connect ends with "The TV did not give Hotaru its video decoder" instead of a black session. A refused audio
+  open keeps the picture: `No sound: DirectAudioOpen failed ...` and `... H.264, no sound (v1 API)`. A log that ends
+  at the `DirectAudioOpen` line crashed inside it (issue #29); after relaunching, that run is `/tmp/hotaru.log.1`.
+  Settings > Stream > Codec offers H.264 alone, and the console is asked for H.264 SDR even if the saved settings
+  say H.265 or HDR.
+- **It decides** whether the second DirectVideoOpen ever gets a plane back from a TV that refused the first: if it
+  never does, the retry can go.
 - **Note** the picture's position (the plane is placed with `NDL_DirectVideoSetArea`, letterboxed if the aspect
   differs), the audio, and whether the first frames arrive. moonlight-tv's compatibility table marks webOS 4.3.0 as
   broken, so the webOS version (first line of the log) matters. A set that misbehaves may need what ss4s's `webos4`
