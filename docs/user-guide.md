@@ -132,6 +132,8 @@ Settings. The TV remote's arrows, OK and Back do the same.
   over the game. Its battery shows as a rough level (its driver reports Full, High, Normal or Low, not a percentage).
   With two controllers on, a PlayStation one is used and the other waits; it takes over when the first is
   turned off, also during a game, and hands back when that one is on again.
+  A PS5 sends its vibration as DualSense haptics; Hotaru plays them on the controller's rumble motors, so they feel
+  coarser than on the console.
 - **PSN account**: one row per linked account, with how many consoles each has. Cross on one opens **Refresh
   consoles** (lists that account's consoles again, adding the new ones to Home, and fetches its avatar again) and
   **Sign out**; **Add a PSN account** signs in another one next to it.
