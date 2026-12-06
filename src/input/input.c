@@ -55,14 +55,7 @@ void input_remote_text(const char *utf8) {
 
 pad_state_t input_pad_state(void) { return gamepad_state(); }
 const char *input_pad_name(void) { return gamepad_name(); }
-pad_kind_t input_pad_kind(void) {
-    const char *name = gamepad_name();
-    if (strstr(name, "DualSense")) return PAD_KIND_DUALSENSE;
-    if (strstr(name, "PLAYSTATION(R)3")) return PAD_KIND_DS3;
-    if (!strcmp(name, "Pro Controller") || strstr(name, "Switch Pro"))
-        return PAD_KIND_SWITCH_PRO; /* hid-nintendo's name */
-    return PAD_KIND_DS4;
-}
+pad_kind_t input_pad_kind(void) { return gamepad_kind(); }
 const char *input_pad_title(void) {
     switch (input_pad_kind()) {
         case PAD_KIND_DUALSENSE: return "DualSense";

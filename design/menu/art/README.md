@@ -23,3 +23,4 @@ below that line.
 | `ds4.png` | 1472 x 992 | the controllers share one canvas and centring, so they swap in place |
 | `ds3.png` | 1472 x 992 | |
 | `dualsense.png` | 1472 x 992 | |
+| `pad.png` | 1472 x 992 | |
