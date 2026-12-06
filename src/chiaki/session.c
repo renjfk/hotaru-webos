@@ -85,7 +85,8 @@ static void sess_push(const session_event_t *ev) {
 }
 
 /* Magic addresses the host tests use: ".99" asks for the login PIN mid-handshake, ".98" never
- * answers on the local network; others connect straight through. */
+ * answers on the local network, ".96" meets a TV that refuses its video decoder; others connect
+ * straight through. */
 static bool sim_addr_is(const char *addr, const char *end) {
     size_t n = addr ? strlen(addr) : 0, m = strlen(end);
     return n >= m && !strcmp(addr + n - m, end);
@@ -126,6 +127,13 @@ bool session_start(const config_host_t *host, const stream_settings_t *stream) {
     if (g_session.active || !host || !stream) return false;
     log_msg("session: simulated start with %s (%s) %dx%d@%d", host->nickname, host->addr, stream->width, stream->height,
             stream->fps);
+    if (sim_addr_is(host->addr, ".96")) { /* as the real backend: no session runs, a quit says why */
+        log_msg("session: simulated TV refuses its video decoder");
+        session_event_t ev = { .type = SESSION_EV_QUIT, .media_refused = true };
+        snprintf(ev.reason, sizeof(ev.reason), "%s", SESSION_MEDIA_REFUSED_WHY);
+        sess_push(&ev);
+        return true;
+    }
     g_session.active = true;
     g_session.connected_sent = false;
     g_session.login_sent = false;

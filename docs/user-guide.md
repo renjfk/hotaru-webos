@@ -149,6 +149,9 @@ Settings. The TV remote's arrows, OK and Back do the same.
   its own.
 - **The picture stutters**: connect the TV with an Ethernet cable if you can: TV Wi-Fi can pause for a moment
   several times a second, which no setting fully hides. On Wi-Fi, raise Smooth playback or lower the bitrate.
+- **"The TV did not give Hotaru its video decoder"**: the TV refused to play video for the app. Seen on webOS 4
+  TVs after earlier runs closed by themselves: such a TV keeps the decoder until it is unplugged. Unplug it for a
+  minute (with Quick Start+ on, turning it off with the remote is only standby), then try again.
 - **A controller's buttons are wrong**: turn Settings > About > **Diagnostics** on, close and reopen Hotaru (the
   switch is kept, and the fresh log opens with the pad's keys and axis ranges), then open Settings > **Log** with the
   remote. Press each control once: Cross, Circle, Square, Triangle, L1, R1, L2 and R2 fully down, L3, R3, Create
@@ -158,7 +161,9 @@ Settings. The TV remote's arrows, OK and Back do the same.
   from a broken pad. PS and the touchpad click may not reach the app at all. Attach the log as below.
 - **Reporting a bug**: turn on Settings > About > **Diagnostics**, reproduce the problem, and attach the log to an
   [issue](https://github.com/renjfk/hotaru-webos/issues). The log is `/tmp/hotaru.log` on the TV; with Developer
-  Mode, `scripts/tv.sh save` copies it.
+  Mode, `scripts/tv.sh save` copies it. Each launch keeps the previous run's log as `/tmp/hotaru.log.1`: if
+  Hotaru closed by itself and was opened again since, that file is the run that closed, so attach it too
+  (`scripts/tv.sh save` copies both).
 
 ## Uninstalling
 
