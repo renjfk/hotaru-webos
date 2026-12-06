@@ -127,6 +127,8 @@ Settings. The TV remote's arrows, OK and Back do the same.
   motion (gyro aiming, in games that offer it) reach the console too. Adaptive trigger effects never reach the console
   on either version. A DualShock 4 rumbles and its touchpad works. A DualShock 3 plays with every button, both sticks,
   its D-pad and its analog L2/R2, but it has no touchpad and no rumble, and Select + Start opens the menu over the game.
+  A PS5 sends its vibration as DualSense haptics; Hotaru plays them on the controller's rumble motors, so they feel
+  coarser than on the console.
 - **PSN account**: one row per linked account, with how many consoles each has. Cross on one opens **Refresh
   consoles** (lists that account's consoles again, adding the new ones to Home, and fetches its avatar again) and
   **Sign out**; **Add a PSN account** signs in another one next to it.
