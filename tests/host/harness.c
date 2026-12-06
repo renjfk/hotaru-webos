@@ -203,7 +203,7 @@ static void pad_unplug(void) {
 /* What the TV shows for a DualShock 4 on `node`: /sys/class/input/eventN/device is inputN,
  * which sits in the HID device's input/ directory, and hid-sony's power_supply hangs off that
  * HID device. A node with no tree here (event13, the DualSense) reports no battery. */
-static void fake_sysfs_pad(const char *node) {
+static void fake_sysfs_supply(const char *node, const char *file, const char *value) {
     char uhid[640], ev[640], path[800], link[800];
     snprintf(uhid, sizeof(uhid), "%s/../../../devices/virtual/misc/uhid/pad-%s", g_sys_input_dir, node);
     snprintf(ev, sizeof(ev), "%s/%s", g_sys_input_dir, node);
@@ -217,15 +217,16 @@ static void fake_sysfs_pad(const char *node) {
     snprintf(link, sizeof(link), "%s/input/input%s", uhid, node + 5);
     unlink(path);
     if (symlink(link, path) != 0) printf("fake sysfs: no device link\n");
-    snprintf(path, sizeof(path), "%s/power_supply/sony_controller_battery_02:aa:bb:cc:dd:ee/capacity", uhid);
+    snprintf(path, sizeof(path), "%s/power_supply/sony_controller_battery_02:aa:bb:cc:dd:ee/%s", uhid, file);
     FILE *f = fopen(path, "w");
     if (!f) {
-        printf("fake sysfs: no capacity file\n");
+        printf("fake sysfs: no %s file\n", file);
         return;
     }
-    fputs("60\n", f);
+    fprintf(f, "%s\n", value);
     fclose(f);
 }
+static void fake_sysfs_pad(const char *node) { fake_sysfs_supply(node, "capacity", "60"); }
 static void fake_sysfs(void) {
     fake_sysfs_pad("event9");  /* the pad the tests start on */
     fake_sysfs_pad("event12"); /* ... and the one they replug later (a DualSense takes event13) */
@@ -2366,6 +2367,7 @@ int main(int argc, char **argv) {
     {
         char pro_node[600], ps_name[64], ps_sys[600];
         snprintf(pro_node, sizeof(pro_node), "%s/event20", g_input_dir);
+        fake_sysfs_supply("event20", "capacity_level", "Normal"); /* hid-nintendo: a word, no percentage */
         snprintf(ps_name, sizeof(ps_name), "%s", strrchr(g_node, '/') + 1);
         snprintf(ps_sys, sizeof(ps_sys), "%s/%s", g_sys_input_dir, ps_name);
         unlink(pro_node);
@@ -2403,6 +2405,9 @@ int main(int argc, char **argv) {
         if (write(pro_w, keys, sizeof(keys)) != (ssize_t)sizeof(keys)) printf("pro write failed\n");
         pump(80);
         const session_pad_t *ps = session_last_pad();
+        int pro_pct = -1;
+        expect(pro_in && input_pad_battery(&pro_pct) && pro_pct == 50,
+               "the Switch Pro Controller's battery comes from its capacity_level (Normal: about half)");
         expect(pro_in && (ps->buttons & SESSION_PAD_BTN_CROSS) && (ps->buttons & SESSION_PAD_BTN_CIRCLE) &&
                    (ps->buttons & SESSION_PAD_BTN_TOUCHPAD) && ps->l2 == 255,
                "the Switch Pro Controller stands in: B is Cross, A Circle, ZL a full L2, Minus the touchpad click");

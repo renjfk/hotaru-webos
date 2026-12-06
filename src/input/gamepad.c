@@ -450,8 +450,19 @@ static void probe_event(int type, int code, int mapped, int value) {
  * /sys/class/power_supply, the pad's own input node leads there: /sys/class/input/eventN/device
  * resolves to inputN, which sits in the HID device's input/ directory, so the HID device that owns
  * the power_supply is two levels up. A DualSense on webOS 6 is only hid-generic, which registers no
- * battery: no node, no reading. See docs/pad-battery-observed.txt and
+ * battery: no node, no reading. hid-nintendo (a Switch Pro Controller) gives no percentage, only a
+ * capacity_level word, which is mapped to a rough share. See docs/pad-battery-observed.txt and
  * docs/dualsense-map-linux-observed.txt. */
+static int battery_level(const char *word) {
+    static const struct {
+        const char *word;
+        int pct;
+    } levels[] = { { "Full", 100 }, { "High", 75 }, { "Normal", 50 }, { "Low", 25 }, { "Critical", 5 } };
+    for (size_t i = 0; i < sizeof(levels) / sizeof(levels[0]); i++)
+        if (!strcmp(word, levels[i].word)) return levels[i].pct;
+    return -1; /* "Unknown" */
+}
+
 bool gamepad_battery(int *pct) {
     if (g_pad_fd < 0 || !pct) return false;
     const char *node = strrchr(g_pad_path, '/');
@@ -463,13 +474,22 @@ bool gamepad_battery(int *pct) {
     bool ok = false;
     for (struct dirent *e; !ok && (e = readdir(d));) {
         if (e->d_name[0] == '.') continue;
+        int v = -1;
         snprintf(path, sizeof(path), "%s/%s/capacity", dir, e->d_name);
         FILE *f = fopen(path, "r");
-        if (!f) continue;
-        int v = -1;
-        ok = fscanf(f, "%d", &v) == 1 && v >= 0 && v <= 100;
+        if (f) {
+            if (fscanf(f, "%d", &v) != 1) v = -1;
+            fclose(f);
+        } else {
+            snprintf(path, sizeof(path), "%s/%s/capacity_level", dir, e->d_name);
+            f = fopen(path, "r");
+            if (!f) continue;
+            char word[16] = { 0 };
+            if (fscanf(f, "%15s", word) == 1) v = battery_level(word);
+            fclose(f);
+        }
+        ok = v >= 0 && v <= 100;
         if (ok) *pct = v;
-        fclose(f);
     }
     closedir(d);
     return ok;

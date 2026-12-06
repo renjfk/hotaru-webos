@@ -129,7 +129,8 @@ Settings. The TV remote's arrows, OK and Back do the same.
   its D-pad and its analog L2/R2, but it has no touchpad and no rumble, and Select + Start opens the menu over the game.
   A Switch Pro Controller works too, mapped by position as on a PlayStation pad (B is Cross, A Circle, Y Square, X
   Triangle); ZL and ZR count as fully pressed triggers, Minus is the touchpad click and Capture + Plus opens the menu
-  over the game. With two controllers on, a PlayStation one is used and the other waits; it takes over when the first is
+  over the game. Its battery shows as a rough level (its driver reports Full, High, Normal or Low, not a percentage).
+  With two controllers on, a PlayStation one is used and the other waits; it takes over when the first is
   turned off, also during a game, and hands back when that one is on again.
 - **PSN account**: one row per linked account, with how many consoles each has. Cross on one opens **Refresh
   consoles** (lists that account's consoles again, adding the new ones to Home, and fetches its avatar again) and
