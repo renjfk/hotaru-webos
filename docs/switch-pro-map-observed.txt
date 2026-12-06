@@ -1,0 +1,53 @@
+Observed Nintendo Switch Pro Controller (USB id 057e:2009, over Bluetooth) on an OLED48C55LA
+(webOS 11), captured in Hotaru's probe log (/tmp/hotaru-probe) with the PR #32 build. The
+node is the kernel's hid-nintendo driver: /dev/input/event14 "Pro Controller", with its motion
+sensors on a second node, /dev/input/event15 "Pro Controller (IMU)".
+
+WHAT THE LOG SHOWS
+  pad: /dev/input/event15 "Pro Controller (IMU)": not a gamepad
+  pad: /dev/input/event14 "Pro Controller": a gamepad
+  pad: bus 0x0005 vendor 0x057e product 0x2009 version 0x8001
+  pad: keys 0x130 0x131 0x133 0x134 0x135 0x136 0x137 0x138 0x139 0x13a 0x13b 0x13c 0x13d 0x13e
+  pad: abs 0x00 0x01 0x03 0x04 -32767..32767 (flat 500, fuzz 250)   (left X/Y, right X/Y)
+  pad: abs 0x10 0x11 -1..1                                          (the D-pad as a hat)
+  pad: force feedback rumble periodic
+  power_supply: nintendo_switch_controller_battery_<id>, capacity_level only (no capacity)
+
+BUTTONS
+The buttons were pressed one at a time in this order: A, B, X, Y, L, R, ZL, ZR, Minus, Plus,
+Home, Capture, left stick, right stick. Each press logged one key, in the same order. A second
+run checked the face buttons by count, so that the order cannot mix them up: A once, B twice,
+X three times, Y four times, Capture five times, Minus six times and Plus seven times gave
+0x130 x1, 0x131 x2, 0x133 x3, 0x134 x4, 0x135 x5, 0x13a x6 and 0x13b x6 (one Plus press was
+not logged, but no other code came in for it):
+
+  Physical      Linux code              Hotaru reads (PR #32)
+  A (right)     0x130 BTN_SOUTH         Circle
+  B (bottom)    0x131 BTN_EAST          Cross
+  X (top)       0x133 BTN_NORTH         Triangle
+  Y (left)      0x134 BTN_WEST          Square
+  L             0x136 BTN_TL            L1
+  R             0x137 BTN_TR            R1
+  ZL            0x138 BTN_TL2           L2, as a full trigger (the probe line says "nothing":
+  ZR            0x139 BTN_TR2           R2   it names buttons only, and ZL/ZR set the axis)
+  Minus         0x13a BTN_SELECT        Touchpad click
+  Plus          0x13b BTN_START         Options
+  Home          0x13c BTN_MODE          PS
+  Capture       0x135 BTN_Z             Share/Create
+  L stick       0x13d BTN_THUMBL        L3
+  R stick       0x13e BTN_THUMBR        R3
+
+So this TV's hid-nintendo puts A on BTN_SOUTH and B on BTN_EAST (by label, not by position).
+Current mainline hid-nintendo is reported to do the opposite (B on BTN_SOUTH, A on BTN_EAST),
+so another kernel may differ. nintendo_key() maps by position on top of this TV's codes: the
+bottom button (B) is Cross on the console, as on a PlayStation pad.
+
+STICKS AND D-PAD
+The sticks are ABS_X/ABS_Y and ABS_RX/ABS_RY over -32767..32767; a full turn of each stick
+reached about +-30000 on both axes. The D-pad is ABS_HAT0X/ABS_HAT0Y, -1..1.
+
+NOT USED YET
+- The IMU node ("Pro Controller (IMU)") has the gyro and the accelerometer, as the DualSense's
+  motion node does.
+- The battery is only a level word (Full, High, Normal, Low, Critical); Hotaru maps it to a
+  rough share.

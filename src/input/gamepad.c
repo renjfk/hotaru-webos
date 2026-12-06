@@ -160,8 +160,8 @@ static int std_abs(int code) {
 
 /* A Nintendo Switch Pro Controller as observed on LG webOS 11 (OLED48C55LA): the TV reports A on
  * 0x130 (BTN_SOUTH/BTN_A), B on 0x131 (BTN_EAST/BTN_B), X on 0x133, Y on 0x134 and Capture on
- * 0x135 (BTN_Z), which keeps it off the standard rule (note: upstream mainline hid-nintendo reports
- * B on BTN_SOUTH and A on BTN_EAST instead; no raw probe log is committed yet). Hotaru maps the
+ * 0x135 (BTN_Z), which keeps it off the standard rule (docs/switch-pro-map-observed.txt; upstream
+ * mainline hid-nintendo reports B on BTN_SOUTH and A on BTN_EAST instead). Hotaru maps the
  * face buttons by physical position like a PlayStation pad: B (bottom) is Cross, A (right) Circle,
  * Y (left) Square, X (top) Triangle. Capture is Create, Plus Options, Home PS, Minus the touchpad
  * click it lacks, and ZL/ZR are buttons only, counting as fully pressed triggers. */
