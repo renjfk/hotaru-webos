@@ -2343,9 +2343,16 @@ int main(int argc, char **argv) {
     const session_pad_t *gone = session_last_pad();
     expect(held_before && gone->buttons == 0 && gone->l2 == 0 && gone->left_x == 0 && !gone->motion,
            "a pad lost mid-stream is sent released, so nothing stays held on the console");
+    /* it comes back with Cross held: webOS has that press, so a grab now would keep the release from it
+     * and webOS would repeat the key for good; the grab waits until nothing is held */
+    setenv("SHIM_PAD_DOWN", "1", 1);
     pad_plug("event9");
+    for (int i = 0; i < 40; i++) pump(100);
+    bool grab_waited = input_pad_state() != PAD_ONLINE;
+    unsetenv("SHIM_PAD_DOWN");
     for (int i = 0; i < 60 && input_pad_state() != PAD_ONLINE; i++) pump(100);
-    expect(input_pad_state() == PAD_ONLINE, "the pad comes back after it was lost mid-stream");
+    expect(grab_waited, "a controller with a button down is not grabbed, so webOS gets that release");
+    expect(input_pad_state() == PAD_ONLINE, "the pad comes back after it was lost mid-stream, once nothing is held");
     expect(input_streaming() && !ui_overlay_open() && app_selected() == sel_streaming &&
                app_conn_state() == CONN_STREAMING,
            "streaming: the pad's keys do not reach the UI");

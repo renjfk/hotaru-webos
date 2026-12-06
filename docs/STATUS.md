@@ -58,8 +58,11 @@ stdout: the app logs to `/tmp/hotaru.log` only. Over SSH, `/usr/bin/python`, `no
 allowed for `prisoner` and `iw`/`ip` are missing; per-thread CPU and run-queue waits are in
 `/proc/<pid>/task/*/schedstat`.
 
-**Controller.** The DualShock 4 is a webOS uhid device: `EVIOCGRAB` works, so the TV stops reacting to it. Its map
-is not hid-sony's (buttons in HID order from 0x130, the right stick on `ABS_Z`/`ABS_RZ`, the triggers on
+**Controller.** The DualShock 4 is a webOS uhid device: `EVIOCGRAB` works, so the TV stops reacting to it. A grab
+while webOS has a press from the pad keeps that release from webOS, which then repeats the key for good, also on
+its home screen after Hotaru closed (Right on an OLED48C55LA). So a pad is grabbed, or held, only when no button is
+down (`EVIOCGKEY`), its D-pad is at rest and its sticks are near the middle; a later scan grabs it then. The
+DualShock 4's map is not hid-sony's (buttons in HID order from 0x130, the right stick on `ABS_Z`/`ABS_RZ`, the triggers on
 `ABS_RX`/`ABS_RY`): [ds4-map-observed.txt](ds4-map-observed.txt). The touchpad is `ABS_MT_*` on the same node.
 `FF_RUMBLE` works with the node opened read-write. hid-sony also publishes its battery on the uhid node
 (`power_supply/.../capacity`, 60% while discharging), which Home and the Controller panel show; a DualSense has no

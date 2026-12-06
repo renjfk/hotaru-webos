@@ -44,6 +44,7 @@ struct input_id { uint16_t bustype, vendor, product, version; };
 #define EVIOCGNAME(len)    0x2000
 #define EVIOCGRAB          0x3000
 #define EVIOCGABS(abs)     (0x4000 + (abs))
+#define EVIOCGKEY(len)     0x6100
 #define ABS_Z              0x02
 #define ABS_RZ             0x05
 #define ABS_RX             0x03 /* L2 analog on this TV */
@@ -235,6 +236,16 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
             ai->maximum = 100;
             ai->value = 0;
         }
+        if (req == 0x4000 + ABS_HAT0X || req == 0x4000 + ABS_HAT0Y) { /* the D-pad at rest */
+            ai->minimum = -1;
+            ai->maximum = 1;
+            ai->value = 0;
+        }
+        return 0;
+    }
+    if (req == 0x6100) { /* the buttons down now: SHIM_PAD_DOWN holds Cross (BTN_SOUTH) */
+        memset(arg, 0, (KEY_CNT + 7) / 8);
+        if (getenv("SHIM_PAD_DOWN")) ((unsigned char *)arg)[0x130 / 8] |= 1 << (0x130 % 8);
         return 0;
     }
     if (req == EVIOCGVERSION) {

@@ -733,6 +733,38 @@ static bool hold_fd(int fd, const char *path) {
 }
 
 /* grab every other controller, so webOS does not turn its buttons into arrow keys */
+/* nothing on the controller is held: no button, the D-pad at rest and both sticks near the middle. A
+ * grab while webOS has a press from it keeps the release from webOS, which then repeats that key
+ * for good, also in its home screen and in other apps after Hotaru closed (Right, on an OLED48C55LA).
+ * So a controller is grabbed only once it is idle, and a later scan grabs it then. */
+static bool pad_idle(int fd, const char *path) {
+    unsigned char down[(KEY_CNT + 7) / 8] = { 0 };
+    if (ioctl(fd, EVIOCGKEY(sizeof(down)), down) >= 0)
+        for (size_t i = 0; i < sizeof(down); i++)
+            if (down[i]) {
+                log_msg("gamepad %s: a button is down, grabbed once it is released", path);
+                return false;
+            }
+    static const int axes[] = { ABS_HAT0X, ABS_HAT0Y, ABS_X, ABS_Y, ABS_RX, ABS_RY };
+    for (size_t i = 0; i < sizeof(axes) / sizeof(axes[0]); i++) {
+        struct input_absinfo ai;
+        if (ioctl(fd, EVIOCGABS(axes[i]), &ai) != 0 || ai.maximum <= ai.minimum) continue;
+        int mid = (ai.minimum + ai.maximum) / 2, span = ai.maximum - ai.minimum;
+        bool hat = axes[i] == ABS_HAT0X || axes[i] == ABS_HAT0Y;
+        /* a stick past 40% of its half range is a direction to webOS; a trigger on RX/RY (LG uhid) rests
+         * at its minimum, so only a hat and a stick centred in its range count */
+        bool centred_axis = hat || (ai.value - ai.minimum) * 4 > span; /* not a trigger at rest */
+        int off = ai.value > mid ? ai.value - mid : mid - ai.value;
+        if (centred_axis && (hat ? ai.value != 0 : off * 5 > span)) {
+            log_msg("gamepad %s: axis 0x%02x off centre (%d), grabbed once it is back", path, axes[i], ai.value);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool g_hold_busy; /* hold_others() skipped a controller that was in use: look again */
+
 static void hold_others(void) {
     const char *in_dir = input_dir();
     DIR *d = opendir(in_dir);
@@ -758,7 +790,16 @@ static void hold_others(void) {
         }
         char name[160] = { 0 };
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
-        if (is_tv_node(name) || !looks_like_gamepad(fd) || ioctl(fd, EVIOCGRAB, 1) < 0) {
+        if (is_tv_node(name) || !looks_like_gamepad(fd)) {
+            close(fd);
+            continue;
+        }
+        if (!pad_idle(fd, path)) {
+            g_hold_busy = true;
+            close(fd);
+            continue;
+        }
+        if (ioctl(fd, EVIOCGRAB, 1) < 0) {
             close(fd);
             continue;
         }
@@ -822,6 +863,10 @@ bool gamepad_try_acquire(void) {
              pad = !lg && looks_like_gamepad(fd);
         log_probe("pad: %s \"%s\": %s", path, name, lg ? "the TV's own, skipped" : pad ? "a gamepad" : "not a gamepad");
         if (!pad || (want[0] && strcmp(path, want) != 0)) { /* not a pad, or not the best of several */
+            close(fd);
+            continue;
+        }
+        if (!adopted && !pad_idle(fd, path)) { /* the next scan, PAD_RESCAN_MS on, tries again */
             close(fd);
             continue;
         }
@@ -927,7 +972,11 @@ bool gamepad_try_acquire(void) {
     }
     closedir(d);
     if (g_pad_fd >= 0) {
-        if (count > 1) hold_others();
+        if (count > 1) {
+            g_hold_busy = false;
+            hold_others();
+            if (g_hold_busy) g_relooks = 1; /* look again until the busy one is idle */
+        }
         keys_reset_soon();
         g_pad_next_recheck = SDL_GetTicks() + PAD_RECHECK_MS;
         g_nodes_sig = nodes_sig();
@@ -1243,7 +1292,11 @@ void gamepad_tick(void) {
                 g_pad_next_scan = now; /* pick it at once */
                 return;
             }
-            if (count > 1) hold_others();
+            if (count > 1) {
+                g_hold_busy = false;
+                hold_others();
+                if (g_hold_busy && g_relooks < 1) g_relooks = 1; /* until the busy one is idle */
+            }
         }
     }
     struct input_event ev;
