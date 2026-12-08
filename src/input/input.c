@@ -78,6 +78,8 @@ bool input_pad_get(input_pad_t *out) { return gamepad_get(out); }
 bool input_streaming(void) { return g_in.streaming; }
 
 void input_rumble(uint8_t left, uint8_t right) { gamepad_rumble(left, right); }
+void input_triggers(const uint8_t left[11], const uint8_t right[11]) { gamepad_triggers(left, right); }
+void input_triggers_off(void) { gamepad_triggers_off(); }
 bool input_pad_rumbles(void) { return gamepad_can_rumble(); }
 bool input_pad_touches(void) { return gamepad_can_touch(); }
 

@@ -27,6 +27,7 @@
 #include <linux/input.h>
 
 #include "../log.h"
+#include "dstrigger.h"
 #include "input_internal.h"
 
 #define VENDOR_SONY     0x054c
@@ -506,6 +507,99 @@ bool gamepad_battery(int *pct) {
     return ok;
 }
 
+/* ---------- adaptive triggers (the pad's hidraw node) ---------- */
+
+/* A DualSense's trigger effects have no evdev interface (see dstrigger.h): they go to the hidraw node
+ * of the same HID device, found the way the battery is, in <hid device>/hidraw/. On a TV the node is
+ * root:composit 0660 (webOS 11, docs/dualsense-map-linux-observed.txt). Without it, the triggers stay
+ * plain and everything else works as before. */
+#ifndef BUS_BLUETOOTH
+#define BUS_BLUETOOTH 0x05
+#endif
+static int g_hidraw_fd = -1;
+static bool g_hidraw_bt;
+static uint8_t g_hidraw_seq;
+static bool g_trig_set; /* an effect other than off was sent: free the triggers before letting go */
+static ds_trigger_t g_trig_l, g_trig_r;
+
+static const char *hidraw_dev_dir(void) {
+    const char *env = getenv("HOTARU_HIDRAW_DIR");
+    return env && *env ? env : "/dev";
+}
+
+static void hidraw_send(const ds_trigger_t *l, const ds_trigger_t *r) {
+    if (g_hidraw_fd < 0) return;
+    uint8_t buf[DS_REPORT_MAX];
+    size_t n = ds_trigger_report(buf, g_hidraw_bt, g_hidraw_seq++, l, r);
+    if (write(g_hidraw_fd, buf, n) != (ssize_t)n) return; /* best effort: the pad may be gone */
+    g_trig_l = *l;
+    g_trig_r = *r;
+    g_trig_set = l->mode != DS_TRIGGER_OFF || r->mode != DS_TRIGGER_OFF;
+}
+
+static void hidraw_close(void) {
+    if (g_hidraw_fd < 0) return;
+    if (g_trig_set) {
+        ds_trigger_t off = { .mode = DS_TRIGGER_OFF };
+        hidraw_send(&off, &off); /* no resistance left behind, in other apps or on the console */
+    }
+    close(g_hidraw_fd);
+    g_hidraw_fd = -1;
+    g_trig_set = false;
+}
+
+static void hidraw_open(int pad_fd, const char *pad_path, const char *pad_name) {
+    hidraw_close();
+    if (!strstr(pad_name, "DualSense")) return;
+    const char *node = strrchr(pad_path, '/');
+    if (!node || !node[1]) return;
+    char dir[512], dev[700];
+    snprintf(dir, sizeof(dir), "%s/%s/device/../../hidraw", sys_input_dir(), node + 1);
+    DIR *d = opendir(dir);
+    if (!d) {
+        log_msg("gamepad: adaptive triggers no (no hidraw node)");
+        return;
+    }
+    dev[0] = 0;
+    for (struct dirent *e; (e = readdir(d));)
+        if (!strncmp(e->d_name, "hidraw", 6)) {
+            snprintf(dev, sizeof(dev), "%s/%s", hidraw_dev_dir(), e->d_name);
+            break;
+        }
+    closedir(d);
+    if (!dev[0]) {
+        log_msg("gamepad: adaptive triggers no (no hidraw node)");
+        return;
+    }
+    g_hidraw_fd = open(dev, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (g_hidraw_fd < 0) {
+        log_msg("gamepad: adaptive triggers no (%s: %s)", dev, strerror(errno));
+        return;
+    }
+    struct input_id id;
+    g_hidraw_bt = ioctl(pad_fd, EVIOCGID, &id) == 0 && id.bustype == BUS_BLUETOOTH;
+    g_hidraw_seq = 0;
+    g_trig_set = false;
+    log_msg("gamepad: adaptive triggers yes (%s, %s)", dev, g_hidraw_bt ? "Bluetooth" : "USB");
+}
+
+void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]) {
+    if (g_hidraw_fd < 0) return;
+    ds_trigger_t l, r;
+    l.mode = left[0];
+    memcpy(l.param, left + 1, DS_TRIGGER_PARAMS);
+    r.mode = right[0];
+    memcpy(r.param, right + 1, DS_TRIGGER_PARAMS);
+    if (!memcmp(&l, &g_trig_l, sizeof(l)) && !memcmp(&r, &g_trig_r, sizeof(r))) return;
+    hidraw_send(&l, &r);
+}
+
+void gamepad_triggers_off(void) {
+    if (g_hidraw_fd < 0 || !g_trig_set) return;
+    ds_trigger_t off = { .mode = DS_TRIGGER_OFF };
+    hidraw_send(&off, &off);
+}
+
 static void motion_close(void) {
     if (g_motion_fd < 0) return;
     ioctl(g_motion_fd, EVIOCGRAB, 0);
@@ -967,6 +1061,7 @@ bool gamepad_try_acquire(void) {
         if (!g_can_touch && g_layout == LAYOUT_STD) g_can_touch = touch_open(path, fd, name);
         motion_close();
         if (g_layout == LAYOUT_STD) motion_open(path, fd, name);
+        hidraw_open(fd, path, name);
         g_motion_next_scan = SDL_GetTicks() + PAD_RESCAN_MS;
         g_motion_tries = MOTION_TRIES;
         memset(g_abs_span, 0, sizeof(g_abs_span));
@@ -1025,6 +1120,7 @@ static void gamepad_drop(const char *why, bool hold) {
     }
     touch_close();
     motion_close();
+    hidraw_close();
     g_pad_fd = -1; /* the held ones stay held: the next scan takes the best of them as it is */
     scroll_reset();
     g_hatx = g_haty = 0;

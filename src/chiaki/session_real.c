@@ -428,6 +428,13 @@ static void session_event_cb(ChiakiEvent *event, void *user) {
             ev.rumble_left = event->rumble.left;
             ev.rumble_right = event->rumble.right;
             break;
+        case CHIAKI_EVENT_TRIGGER_EFFECTS:
+            ev.type = SESSION_EV_TRIGGERS;
+            ev.trigger_left[0] = event->trigger_effects.type_left;
+            memcpy(ev.trigger_left + 1, event->trigger_effects.left, 10);
+            ev.trigger_right[0] = event->trigger_effects.type_right;
+            memcpy(ev.trigger_right + 1, event->trigger_effects.right, 10);
+            break;
         case CHIAKI_EVENT_QUIT: {
             ev.type = SESSION_EV_QUIT;
             const char *reason =
