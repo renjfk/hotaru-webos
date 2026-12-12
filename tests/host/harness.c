@@ -24,6 +24,7 @@
 #include "app.h"
 #include "chiaki/session.h"
 #include "config/config.h"
+#include "input/haptic.h"
 #include "input/input_internal.h"
 #include "log.h"
 #include "media/feeder.h"
@@ -596,6 +597,39 @@ static void test_persistence(void) {
 /* MAC is the identity when both are known; the address is a fallback (DHCP reuses addresses) */
 /* tv identity: webOS publishes the model and its release in two flat JSON files; log-only on a TV, so the
  * parsing (and the absent-file path) is what the host can prove */
+/* a PS5's haptics stream (3 kHz stereo int16, 30 samples a frame) turned into a rumble level */
+static void haptic_frame(uint8_t *buf, int16_t left, int16_t right) {
+    for (int i = 0; i < 30; i++) {
+        int16_t lr[2] = { (int16_t)(i & 1 ? left : -left), (int16_t)(i & 1 ? right : -right) };
+        memcpy(buf + i * 4, lr, sizeof(lr));
+    }
+}
+static void test_haptic(void) {
+    haptic_acc_t acc;
+    haptic_reset(&acc);
+    uint8_t buf[120], level = 0;
+    haptic_frame(buf, 8000, 2000);
+    bool early = haptic_feed(&acc, buf, sizeof(buf), &level);
+    early = haptic_feed(&acc, buf, sizeof(buf), &level) || early;
+    bool third = haptic_feed(&acc, buf, sizeof(buf), &level);
+    expect(!early && third && level == 62, "three haptics frames make one level, from the louder side (8000 -> 62)");
+    for (int i = 0; i < 3; i++) third = haptic_feed(&acc, buf, sizeof(buf), &level);
+    expect(!third, "the same level again is not sent twice");
+    haptic_frame(buf, 40, 0); /* under chiaki-ng's floor */
+    bool off = false;
+    for (int i = 0; i < 3; i++) off = haptic_feed(&acc, buf, sizeof(buf), &level) || off;
+    expect(off && level == 0, "a frame under the floor is silence, and the motors stop");
+    haptic_frame(buf, 300, 300);
+    bool weak = false;
+    for (int i = 0; i < 3; i++) weak = haptic_feed(&acc, buf, sizeof(buf), &level) || weak;
+    expect(weak && level == 2, "a weak haptic still turns the motors (at least 2)");
+    haptic_frame(buf, 32767, 32767);
+    bool full = false;
+    for (int i = 0; i < 3; i++) full = haptic_feed(&acc, buf, sizeof(buf), &level) || full;
+    expect(full && level == 255, "a full-scale haptic is a full rumble");
+    expect(!haptic_feed(&acc, buf, 3, &level), "a frame shorter than one stereo sample is ignored");
+}
+
 static void test_tv_identity(void) {
     char dir[600], missing[600];
     snprintf(dir, sizeof(dir), "%s/tv", g_config_dir);
@@ -1004,6 +1038,7 @@ int main(int argc, char **argv) {
     if (!v1_settings) {
         test_persistence();
         test_tv_identity();
+        test_haptic();
         test_host_identity();
         test_psn_account_id();
         test_avatar();
