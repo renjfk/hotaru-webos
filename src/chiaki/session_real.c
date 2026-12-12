@@ -52,6 +52,7 @@
 #include <chiaki/regist.h>
 #include <chiaki/session.h>
 
+#include "../input/dshaptic.h"
 #include "../input/haptic.h"
 #include "../log.h"
 #include "../media/feeder.h"
@@ -223,9 +224,15 @@ static void haptics_clear(void) {
 
 static void haptics_frame_cb(uint8_t *buf, size_t size, void *user) {
     (void)user;
+    bool hd = dsh_active(); /* a DualSense over Bluetooth plays them itself */
     if (!g_haptic_logged) {
         g_haptic_logged = true;
-        log_msg("session: haptics from the console (%zu bytes a frame), played as rumble", size);
+        log_msg("session: haptics from the console (%zu bytes a frame), played %s", size,
+                hd ? "as the pad's own haptics" : "as rumble");
+    }
+    if (hd) {
+        if (config_get()->input.rumble) dsh_push(buf, size); /* the rumble setting covers them too */
+        return;
     }
     uint8_t level;
     if (g_lock) SDL_LockMutex(g_lock);

@@ -27,6 +27,7 @@
 #include <linux/input.h>
 
 #include "../log.h"
+#include "dshaptic.h"
 #include "dstrigger.h"
 #include "input_internal.h"
 
@@ -539,6 +540,7 @@ static void hidraw_send(const ds_trigger_t *l, const ds_trigger_t *r) {
 
 static void hidraw_close(void) {
     if (g_hidraw_fd < 0) return;
+    dsh_stop(); /* the haptics sender writes to the same fd */
     if (g_trig_set) {
         ds_trigger_t off = { .mode = DS_TRIGGER_OFF };
         hidraw_send(&off, &off); /* no resistance left behind, in other apps or on the console */
@@ -596,6 +598,9 @@ static void hidraw_open(int pad_fd, const char *pad_path, const char *pad_name) 
     g_hidraw_seq = 0;
     g_trig_set = false;
     log_msg("gamepad: adaptive triggers yes (%s, %s)", dev, g_hidraw_bt ? "Bluetooth" : "USB");
+    /* over USB the haptics are a sound card (not done here); over Bluetooth they are report 0x32 */
+    if (g_hidraw_bt)
+        log_msg("gamepad: HD haptics %s", dsh_start(g_hidraw_fd) ? "yes (Bluetooth report 0x32)" : "no (no thread)");
 }
 
 void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]) {
