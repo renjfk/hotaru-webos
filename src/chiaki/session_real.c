@@ -52,6 +52,7 @@
 #include <chiaki/regist.h>
 #include <chiaki/session.h>
 
+#include "../input/haptic.h"
 #include "../log.h"
 #include "../media/feeder.h"
 #include "../media/ndl.h"
@@ -162,6 +163,31 @@ static void lib_init(void) {
     curl_global_init(CURL_GLOBAL_DEFAULT);
     chiaki_log_init(&g_log, CHIAKI_LOG_DEBUG | CHIAKI_LOG_INFO | CHIAKI_LOG_WARNING | CHIAKI_LOG_ERROR, log_cb, NULL);
     g_lib_init = true;
+}
+
+/* ---------- rumble from a PS5's haptics (input/haptic.h) ----------
+ * The session says it has a DualSense, so a PS5 sends its haptics stream, which plays as rumble. When
+ * the stream stops the motors stop: session_poll() sends a release after HAPTIC_IDLE_MS without a frame. */
+#define HAPTIC_IDLE_MS 150
+static haptic_acc_t g_haptic; /* on the session thread */
+static bool g_haptic_logged;
+static SDL_atomic_t g_haptic_on, g_haptic_at; /* a level above 0 is playing; SDL_GetTicks() of the last frame */
+
+static void sess_push(const session_event_t *ev);
+
+static void haptics_frame_cb(uint8_t *buf, size_t size, void *user) {
+    (void)user;
+    if (!g_haptic_logged) {
+        g_haptic_logged = true;
+        log_msg("session: haptics from the console (%zu bytes a frame), played as rumble", size);
+    }
+    SDL_AtomicSet(&g_haptic_at, (int)SDL_GetTicks());
+    if (!SDL_AtomicGet(&g_haptic_on)) g_haptic.sent = 0; /* session_poll() released it after a pause */
+    uint8_t level;
+    if (!haptic_feed(&g_haptic, buf, size, &level)) return;
+    SDL_AtomicSet(&g_haptic_on, level > 0);
+    session_event_t ev = { .type = SESSION_EV_RUMBLE, .rumble_left = level, .rumble_right = level };
+    sess_push(&ev);
 }
 
 static void sess_push(const session_event_t *ev) {
@@ -402,6 +428,13 @@ static void session_event_cb(ChiakiEvent *event, void *user) {
             ev.rumble_left = event->rumble.left;
             ev.rumble_right = event->rumble.right;
             break;
+        case CHIAKI_EVENT_TRIGGER_EFFECTS:
+            ev.type = SESSION_EV_TRIGGERS;
+            ev.trigger_left[0] = event->trigger_effects.type_left;
+            memcpy(ev.trigger_left + 1, event->trigger_effects.left, 10);
+            ev.trigger_right[0] = event->trigger_effects.type_right;
+            memcpy(ev.trigger_right + 1, event->trigger_effects.right, 10);
+            break;
         case CHIAKI_EVENT_QUIT: {
             ev.type = SESSION_EV_QUIT;
             const char *reason =
@@ -507,6 +540,13 @@ static bool session_begin(const stream_settings_t *stream) {
     chiaki_session_set_audio_sink(&g_session, &sink);
     chiaki_session_set_event_cb(&g_session, session_event_cb, NULL);
     chiaki_session_set_video_sample_cb(&g_session, video_sample_cb, NULL);
+    haptic_reset(&g_haptic);
+    g_haptic_logged = false;
+    SDL_AtomicSet(&g_haptic_on, 0);
+    if (g_session.connect_info.enable_dualsense) {
+        ChiakiAudioSink haptics = { .user = NULL, .header_cb = NULL, .frame_cb = haptics_frame_cb };
+        chiaki_session_set_haptics_sink(&g_session, &haptics);
+    }
     ChiakiErrorCode err = chiaki_session_start(&g_session);
     if (err != CHIAKI_ERR_SUCCESS) {
         log_event(LOG_ERR, "NET", "chiaki_session_start failed: %s", chiaki_error_string(err));
@@ -529,7 +569,7 @@ static bool session_start_lan(const config_host_t *host, const stream_settings_t
     if (account >= 0) memcpy(info.psn_account_id, config_psn_at(account)->account_id, CHIAKI_PSN_ACCOUNT_ID_SIZE);
     info.video_profile_auto_downgrade = true;
     info.enable_idr_on_fec_failure = true;
-    /* TODO(input): enable_dualsense needs a haptics sink (chiaki_session_set_haptics_sink) to be wired first */
+    info.enable_dualsense = info.ps5; /* a PS5 sends a DualSense's rumble as haptics (haptics_frame_cb) */
     fill_video_profile(&info, host, stream);
     /* Wi-Fi only: let congestion control trim the bitrate rather than never seeing loss (chiaki-ng default) */
     info.packet_loss_max = 0.05;
@@ -633,6 +673,7 @@ static int psn_conn_thread(void *data) {
     info.holepunch_session = hp;
     info.video_profile_auto_downgrade = true;
     info.enable_idr_on_fec_failure = true;
+    info.enable_dualsense = info.ps5; /* a PS5 sends a DualSense's rumble as haptics (haptics_frame_cb) */
     fill_video_profile(&info, &job->host, &job->stream);
     info.packet_loss_max = 0.05;
     memcpy(info.psn_account_id, job->psn_id, sizeof(info.psn_account_id));
@@ -841,6 +882,11 @@ static void stats_tick(void) {
 bool session_poll(session_event_t *out) {
     lock_init();
     stats_tick();
+    if (SDL_AtomicGet(&g_haptic_on) && SDL_GetTicks() - (Uint32)SDL_AtomicGet(&g_haptic_at) > HAPTIC_IDLE_MS &&
+        SDL_AtomicCAS(&g_haptic_on, 1, 0)) {
+        *out = (session_event_t){ .type = SESSION_EV_RUMBLE }; /* the haptics stream stopped: so do the motors */
+        return true;
+    }
     bool got = false;
     if (g_lock) SDL_LockMutex(g_lock);
     if (g_sess_head != g_sess_tail) {

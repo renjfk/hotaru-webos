@@ -235,7 +235,10 @@ static void adjust(int dir) {
             return;
         }
         config_get()->input.rumble = rumble;
-        if (!rumble) input_rumble(0, 0); /* a motor that is running stops now */
+        if (!rumble) {
+            input_rumble(0, 0); /* a motor that is running stops now */
+            input_triggers_off();
+        }
     } else if (g.focus == C_DISCONNECT) {
         bool sleep = dir > 0;
         session_settings_t *sess = &config_get()->session;

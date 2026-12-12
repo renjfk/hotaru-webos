@@ -34,5 +34,8 @@ void gamepad_streaming(bool on);                  /* streaming starts: hide the 
 void gamepad_rumble(uint8_t left, uint8_t right); /* FF_RUMBLE (no-op without FF support) */
 bool gamepad_can_rumble(void);                    /* the node takes FF_RUMBLE */
 bool gamepad_can_touch(void);                     /* the node reports touchpad touches (ABS_MT_*) */
+/* a DualSense's L2/R2 effect, a mode and 10 params each, to its hidraw node (no-op without one) */
+void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]);
+void gamepad_triggers_off(void); /* free both triggers if an effect is set */
 
 #endif

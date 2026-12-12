@@ -114,6 +114,9 @@ void input_set_streaming(bool on);
 bool input_streaming(void);                     /* the pad is captured for the console right now */
 bool input_pad_get(input_pad_t *out);           /* false when no pad is attached */
 void input_rumble(uint8_t left, uint8_t right); /* 0..255; 0/0 stops (pad FF_RUMBLE) */
+/* a PS5's L2/R2 effect: a mode and 10 params each; input_triggers_off() frees the triggers */
+void input_triggers(const uint8_t left[11], const uint8_t right[11]);
+void input_triggers_off(void);
 
 #ifdef HOTARU_SIM
 void input_sim_wheel(float wheel_y); /* simulator: the mouse wheel stands in for the right stick */
