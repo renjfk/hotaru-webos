@@ -21,7 +21,8 @@
 
 #define DEFAULT_CONFIG                                                                                                 \
     .stream = { .codec = CODEC_H265, .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 15000, .hdr = false },  \
-    .input = { .rumble = true, .touchpad = true }, .session = { .sleep_on_disconnect = false }
+    .input = { .rumble = true, .touchpad = true, .gyro_aim = 0, .gyro_speed = 1, .gyro_style = 1, .gyro_invert = 0 },  \
+    .session = { .sleep_on_disconnect = false }
 
 static const config_t g_defaults = { DEFAULT_CONFIG };
 static config_t g_config = { DEFAULT_CONFIG };
@@ -117,6 +118,10 @@ static void write_all(FILE *f) {
     put_int(f, "stream.smooth_ms", c->stream.smooth_ms);
     put_int(f, "input.rumble", c->input.rumble);
     put_int(f, "input.touch", c->input.touchpad);
+    put_int(f, "input.gyro_aim", c->input.gyro_aim);
+    put_int(f, "input.gyro_speed", c->input.gyro_speed);
+    put_int(f, "input.gyro_style", c->input.gyro_style);
+    put_int(f, "input.gyro_invert", c->input.gyro_invert);
     put_int(f, "session.sleep_on_disconnect", c->session.sleep_on_disconnect);
     put_int(f, "debug.probe", c->debug.probe);
     for (int i = 0; i < g_psn_count; i++) {
@@ -307,6 +312,10 @@ static void apply(const char *k, const char *v, config_host_t *hosts, bool *seen
     else if (!strcmp(k, "stream.smooth_ms")) get_int(v, 0, 300, &s->smooth_ms);
     else if (!strcmp(k, "input.rumble")) get_bool(v, &in->rumble);
     else if (!strcmp(k, "input.touch")) get_bool(v, &in->touchpad);
+    else if (!strcmp(k, "input.gyro_aim")) get_int(v, 0, 2, &in->gyro_aim);
+    else if (!strcmp(k, "input.gyro_speed")) get_int(v, 0, 3, &in->gyro_speed);
+    else if (!strcmp(k, "input.gyro_style")) get_int(v, 0, 1, &in->gyro_style);
+    else if (!strcmp(k, "input.gyro_invert")) get_int(v, 0, 3, &in->gyro_invert);
     else if (!strcmp(k, "session.sleep_on_disconnect")) get_bool(v, &g_config.session.sleep_on_disconnect);
     else if (!strcmp(k, "debug.probe")) get_bool(v, &g_config.debug.probe);
     else if (!strncmp(k, "psn.", 4)) apply_psn(k + 4, v);

@@ -57,8 +57,12 @@ typedef struct {
 } stream_settings_t;
 
 typedef struct {
-    bool rumble;   /* the console's rumble reaches the pad */
-    bool touchpad; /* touches on the pad's touchpad reach the console (its click always does) */
+    bool rumble;     /* the console's rumble reaches the pad */
+    bool touchpad;   /* touches on the pad's touchpad reach the console (its click always does) */
+    int gyro_aim;    /* gyroaim.h gyro_aim_mode_t: the pad's turn moves the right stick */
+    int gyro_speed;  /* gyroaim.h gyro_aim_speed_t */
+    int gyro_style;  /* gyroaim.h gyro_aim_style_t */
+    int gyro_invert; /* GYRO_INVERT_X | GYRO_INVERT_Y (config file only) */
 } input_settings_t;
 
 typedef struct {
