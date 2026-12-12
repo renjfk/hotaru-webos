@@ -13,6 +13,7 @@
 
 #include "chiaki/session.h"
 #include "config/config.h"
+#include "input/gyroaim.h"
 #include "input/input.h"
 #include "log.h"
 #include "net/avatar.h"
@@ -1220,6 +1221,23 @@ void app_tick(void) {
                 sp.accel_x = ip.accel_x;
                 sp.accel_y = ip.accel_y;
                 sp.accel_z = ip.accel_z;
+                /* gyro aim (#34): the pad's turn rate moves the right stick, for games without motion */
+                const input_settings_t *in = &config_get()->input;
+                static gyro_aim_t aim;
+                static Uint32 aim_at;
+                float dt = aim_at ? (float)(now - aim_at) / 1000.0f : 0.0f;
+                aim_at = now;
+                bool aiming = gyro_aim_apply(&aim, (gyro_aim_mode_t)in->gyro_aim, (gyro_aim_speed_t)in->gyro_speed,
+                                             (gyro_aim_style_t)in->gyro_style, in->gyro_invert, ip.motion, ip.gyro_x,
+                                             ip.gyro_y, ip.l2, dt, &sp.right_x, &sp.right_y);
+                static bool aim_logged;
+                if (aiming && !aim_logged) {
+                    aim_logged = true;
+                    log_msg("input: gyro aim on (%s, %s, full at %.0f degrees/s)",
+                            in->gyro_aim == GYRO_AIM_L2 ? "while L2" : "always",
+                            in->gyro_style == GYRO_STYLE_TILT ? "tilt" : "turn",
+                            gyro_aim_full_dps((gyro_aim_speed_t)in->gyro_speed));
+                }
                 session_set_pad(&sp);
                 g_pad_live = true;
             } else if (g_pad_live) { /* the pad went: libchiaki resends the last state, so release all of it */

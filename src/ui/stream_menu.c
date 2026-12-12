@@ -14,17 +14,19 @@
 #include "ui.h"
 
 #define SHEET_H   404
-#define CARD_W    312
+#define CARD_W    290
 #define CARD_H    180
-#define CARD_GAP  32
+#define CARD_GAP  20
 #define MARGIN_X  96
 #define PAD_ART_H 40
 #define BATT_W    64 /* the Controller card's battery gauge, top right of the pad art */
 #define BATT_H    10
 
-enum { C_RESUME, C_QUALITY, C_SMOOTH, C_PAD, C_DISCONNECT, C__N };
+enum { C_RESUME, C_QUALITY, C_SMOOTH, C_PAD, C_GYRO, C_DISCONNECT, C__N };
 
 static const int g_smooth_ms[] = { 0, 100, 150, 200 };
+static const char *const g_gyro_speed_names[] = { "Low", "Mid", "High", "Max" };
+#define GYRO_STEPS 9 /* Off, then L2 and Always each with four speeds */
 
 static struct {
     lv_obj_t *sheet, *art_box, *name, *time, *chips, *chip[4], *cards[C__N], *vals[C__N], *note, *pad_art;
@@ -51,6 +53,13 @@ static int smooth_index(void) {
     return best;
 }
 
+/* the Gyro aim card steps through one list: Off, L2 Low..Max, Always Low..Max */
+static int gyro_index(void) {
+    const input_settings_t *in = &config_get()->input;
+    if (in->gyro_aim <= 0) return 0;
+    return (LV_CLAMP(1, in->gyro_aim, 2) - 1) * 4 + LV_CLAMP(0, in->gyro_speed, 3) + 1;
+}
+
 static const char *card_value(int i) {
     static char buf[80];
     const config_t *c = config_get();
@@ -74,6 +83,16 @@ static const char *card_value(int i) {
             left = c->input.rumble;
             right = !c->input.rumble;
             break;
+        case C_GYRO: {
+            int gi = gyro_index();
+            if (!gi) snprintf(v, sizeof(v), "Off");
+            else
+                snprintf(v, sizeof(v), "%s" BULLET "%s", c->input.gyro_aim == 1 ? "L2" : "Always",
+                         g_gyro_speed_names[(gi - 1) % 4]);
+            left = gi > 0;
+            right = gi < GYRO_STEPS - 1;
+            break;
+        }
         case C_DISCONNECT:
             snprintf(v, sizeof(v), "%s", c->session.sleep_on_disconnect ? "End and sleep" : "End the session");
             left = c->session.sleep_on_disconnect;
@@ -236,6 +255,16 @@ static void adjust(int dir) {
         }
         config_get()->input.rumble = rumble;
         if (!rumble) input_rumble(0, 0); /* a motor that is running stops now */
+    } else if (g.focus == C_GYRO) {
+        int cur = gyro_index(), gi = LV_CLAMP(0, cur + dir, GYRO_STEPS - 1);
+        if (gi == cur) {
+            motion_from(g.cards[g.focus], MO_TX, dir * 14, 0, 380, 0, motion_shake);
+            return;
+        }
+        input_settings_t *in = &config_get()->input;
+        in->gyro_aim = gi ? (gi - 1) / 4 + 1 : 0;
+        if (gi) in->gyro_speed = (gi - 1) % 4;
+        motion_roll_text(g.note, "Gyro aim applies right away; its style is in Settings", 1);
     } else if (g.focus == C_DISCONNECT) {
         bool sleep = dir > 0;
         session_settings_t *sess = &config_get()->session;
@@ -330,9 +359,10 @@ void stream_menu_create(lv_obj_t *parent) {
     g.chip[0] = chip(g.chips, COL_OK);
     for (int i = 1; i < 4; i++) g.chip[i] = chip(g.chips, 0);
 
-    static const char *const titles[C__N] = { "Resume", "Stream quality", "Smooth playback", "Controller",
-                                              "Disconnect" };
-    static const char *const syms[C__N] = { LV_SYMBOL_PLAY, LV_SYMBOL_VIDEO, LV_SYMBOL_LOOP, "", LV_SYMBOL_POWER };
+    static const char *const titles[C__N] = { "Resume",     "Stream quality", "Smooth playback",
+                                              "Controller", "Gyro aim",       "Disconnect" };
+    static const char *const syms[C__N] = { LV_SYMBOL_PLAY, LV_SYMBOL_VIDEO, LV_SYMBOL_LOOP, "",
+                                            LV_SYMBOL_GPS,  LV_SYMBOL_POWER };
     lv_coord_t x0 = (LV_HOR_RES - (C__N * CARD_W + (C__N - 1) * CARD_GAP)) / 2;
     for (int i = 0; i < C__N; i++) {
         lv_obj_t *c = g.cards[i] = ctl_rect(g.sheet, CARD_W, CARD_H, 30, COL_FROST, LV_OPA_10);
