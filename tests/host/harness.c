@@ -24,6 +24,7 @@
 #include "app.h"
 #include "chiaki/session.h"
 #include "config/config.h"
+#include "input/gyroaim.h"
 #include "input/input_internal.h"
 #include "log.h"
 #include "media/feeder.h"
@@ -596,6 +597,72 @@ static void test_persistence(void) {
 /* MAC is the identity when both are known; the address is a fallback (DHCP reuses addresses) */
 /* tv identity: webOS publishes the model and its release in two flat JSON files; log-only on a TV, so the
  * parsing (and the absent-file path) is what the host can prove */
+/* gyro aim (#34): the pad's turn rate as right-stick travel */
+static void test_gyroaim(void) {
+    const float dps = 0.0174533f; /* one degree per second in rad/s */
+    gyro_aim_t st = { 0 };
+    int16_t rx = 0, ry = 0;
+    expect(!gyro_aim_apply(&st, GYRO_AIM_OFF, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, 50 * dps, 0, 0.008f, &rx,
+                           &ry) &&
+               rx == 0,
+           "gyro aim off leaves the right stick alone");
+    expect(!gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, 50 * dps, 10, 0.008f, &rx,
+                           &ry) &&
+               rx == 0,
+           "in L2 mode it waits for L2");
+    expect(!gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, false, 0, 50 * dps, 0, 0.008f, &rx,
+                           &ry) &&
+               rx == 0,
+           "without motion data it does nothing");
+    rx = ry = 0;
+    expect(gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, 1.0f * dps, 0, 0.008f, &rx,
+                          &ry) &&
+               rx == 0 && ry == 0,
+           "a turn below the deadzone (hand tremor) moves nothing");
+    st = (gyro_aim_t){ 0 };
+    rx = ry = 0;
+    gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, 2.0f * dps, 200, 0.008f, &rx, &ry);
+    expect(rx < -5500 && rx > -7000 && ry == 0, "a slow turn left gets a little travel, to the left");
+    st = (gyro_aim_t){ 0 };
+    rx = ry = 0;
+    gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, -400 * dps, 0, 0.008f, &rx, &ry);
+    expect(rx == 32767, "a fast turn right is full travel to the right");
+    st = (gyro_aim_t){ 0 };
+    rx = 30000;
+    ry = 0;
+    gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, -100 * dps, 0, 0.008f, &rx, &ry);
+    expect(rx == 32767, "the stick and the gyro add up, clamped");
+    st = (gyro_aim_t){ 0 };
+    rx = ry = 0;
+    gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TURN, GYRO_INVERT_Y, true, 30 * dps, 0, 0, 0.008f,
+                   &rx, &ry);
+    expect(ry > 0 && rx == 0, "tilting the front up looks down when Y is inverted");
+    expect(gyro_aim_full_dps(GYRO_SPEED_HIGH) < gyro_aim_full_dps(GYRO_SPEED_LOW), "a higher speed needs less turn");
+    st = (gyro_aim_t){ 0 };
+    rx = ry = 0;
+    gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, -40 * dps, 0, 0.008f, &rx, &ry);
+    expect(rx > 22000 && rx < 26000, "a calm turn on Mid gets most of the travel (the curve against the game's)");
+    expect(gyro_aim_full_dps(GYRO_SPEED_MAX) < gyro_aim_full_dps(GYRO_SPEED_HIGH), "Max needs the least turn");
+    /* tilt: turn 20 degrees left in 0.25 s, then hold still; the stick stays left */
+    st = (gyro_aim_t){ 0 };
+    for (int i = 0; i < 31; i++) {
+        rx = ry = 0;
+        gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 80 * dps, 200, 0.008f, &rx, &ry);
+    }
+    for (int i = 0; i < 25; i++) {
+        rx = ry = 0;
+        gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 0, 200, 0.008f, &rx, &ry);
+    }
+    expect(rx < -15000 && ry == 0, "in the tilt style a pad held turned keeps the stick over");
+    rx = ry = 0;
+    gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TURN, 0, true, 0, 0, 200, 0.008f, &rx, &ry);
+    expect(rx == 0, "in the turn style a pad held still moves nothing");
+    rx = ry = 0;
+    gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 0, 0, 0.008f, &rx, &ry);
+    gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 0, 200, 0.008f, &rx, &ry);
+    expect(rx == 0, "a new L2 press starts the tilt from where the pad is");
+}
+
 static void test_tv_identity(void) {
     char dir[600], missing[600];
     snprintf(dir, sizeof(dir), "%s/tv", g_config_dir);
@@ -1003,6 +1070,7 @@ int main(int argc, char **argv) {
     theme_init(disp);
     if (!v1_settings) {
         test_persistence();
+        test_gyroaim();
         test_tv_identity();
         test_host_identity();
         test_psn_account_id();
@@ -2693,9 +2761,23 @@ int main(int argc, char **argv) {
     ui_overlay_toggle();
     pump(600);
     for (int i = 0; i < 4; i++) key(SDLK_RIGHT);
-    expect(stream_menu_focus() == 4 && !config_get()->session.sleep_on_disconnect,
+    /* Gyro aim (#34): L1/R1 step through Off, L2 Low..Max, Always Low..Max */
+    expect(stream_menu_focus() == 4 && strstr(stream_menu_card_value(4), "Off") && config_get()->input.gyro_aim == 0,
+           "the Gyro aim card starts at Off");
+    pad_btn(0x135); /* R1 */
+    pump(150);
+    expect(config_get()->input.gyro_aim == 1 && config_get()->input.gyro_speed == 0 &&
+               strstr(stream_menu_card_value(4), "L2") && strstr(stream_menu_card_value(4), "Low"),
+           "R1 on Gyro aim turns it on while L2, at Low");
+    pad_btn(0x134); /* L1: back to Off */
+    pump(150);
+    expect(config_get()->input.gyro_aim == 0 && strstr(stream_menu_card_value(4), "Off"),
+           "L1 turns gyro aim off again");
+    config_get()->input.gyro_speed = 1;
+    key(SDLK_RIGHT);
+    expect(stream_menu_focus() == 5 && !config_get()->session.sleep_on_disconnect,
            "Disconnect is focused with the saved action");
-    const char *dv = stream_menu_card_value(4);
+    const char *dv = stream_menu_card_value(5);
     expect(strstr(dv, "End the session") && strstr(dv, LV_SYMBOL_RIGHT) && !strstr(dv, LV_SYMBOL_LEFT),
            "End the session shows only the forward arrow");
     expect(stream_menu_hint_has("Change") && stream_menu_hint_has("L1/R1") && stream_menu_hint_has("Disconnect") &&
@@ -2720,7 +2802,7 @@ int main(int argc, char **argv) {
     pad_btn(0x135); /* R1: End and sleep */
     pump(150);      /* the value text swaps halfway through its roll */
     bool sleep_r1 = config_get()->session.sleep_on_disconnect;
-    dv = stream_menu_card_value(4);
+    dv = stream_menu_card_value(5);
     expect(sleep_r1 && strstr(dv, "End and sleep") && strstr(dv, LV_SYMBOL_LEFT) && !strstr(dv, LV_SYMBOL_RIGHT),
            "R1 chooses End and sleep; only the backward arrow remains");
     pad_btn(0x134); /* L1: End the session */

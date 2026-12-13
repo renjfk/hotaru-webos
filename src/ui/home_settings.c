@@ -54,6 +54,10 @@ static const uint32_t g_tints[SET__N] = { 0x1d4f9c, 0x58308f, 0x0e6b78, 0x334055
 static const int g_smooth_ms[] = { 0, 100, 150, 200 };
 static const char *const g_codec_opts[] = { "H.264", "H.265", "HDR" };
 static const char *const g_smooth_opts[] = { "Off", "100 ms", "150 ms", "200 ms" };
+static const char *const g_gyro_opts[] = { "Off", "L2", "Always" };
+static const char *const g_gyro_speed_opts[] = { "Low", "Mid", "High", "Max" };
+static const char *const g_gyro_style_opts[] = { "Turn", "Tilt" };
+enum { PAD_RUMBLE, PAD_TOUCH, PAD_GYRO, PAD_GYRO_SPEED, PAD_GYRO_STYLE };
 
 /* The curated choices, as the official Remote Play clients have: one row picks the picture and
  * the bandwidth together. Balanced is the app's default and the official app's default rate.
@@ -190,6 +194,15 @@ static void stream_apply(int row, int v) {
     app_settings_changed();
 }
 
+static void pad_apply(int row, int v) {
+    input_settings_t *in = &config_get()->input;
+    if (row == PAD_GYRO) in->gyro_aim = v;
+    else if (row == PAD_GYRO_SPEED) in->gyro_speed = v;
+    else if (row == PAD_GYRO_STYLE) in->gyro_style = v;
+    else return;
+    app_settings_changed();
+}
+
 /* ---------- building ---------- */
 
 static prow_t *add_row(int p, const char *title, const char *caption) {
@@ -279,6 +292,12 @@ static void build_pad(void) {
     input_settings_t *in = &config_get()->input;
     row_toggle(add_row(SET_PAD, "Rumble", "Vibrate with in-game feedback"), &in->rumble);
     row_toggle(add_row(SET_PAD, "Touchpad", "Send touches to the console"), &in->touchpad);
+    row_seg(add_row(SET_PAD, "Gyro aim", "Turn the controller to move the right stick"), g_gyro_opts, 3,
+            LV_CLAMP(0, in->gyro_aim, 2), 120);
+    row_seg(add_row(SET_PAD, "Gyro speed", "How fast a turn moves the camera"), g_gyro_speed_opts, 4,
+            LV_CLAMP(0, in->gyro_speed, 3), 110);
+    row_seg(add_row(SET_PAD, "Gyro style", "Tilt: a pad held turned keeps the camera moving"), g_gyro_style_opts, 2,
+            LV_CLAMP(0, in->gyro_style, 1), 120);
     lv_obj_t *c = summary(SET_PAD, "CONTROLLER");
     g.pad_art_box = ctl_obj(c);
     lv_obj_set_size(g.pad_art_box, SUM_CW, 200);
@@ -732,6 +751,7 @@ static void edit_row(int panel, int row, uint32_t key) {
             }
             ctl_seg_select(&r->seg, s);
             if (panel == SET_STREAM) stream_apply(row, s);
+            if (panel == SET_PAD) pad_apply(row, s);
             break;
         }
         case ROW_METER: {
