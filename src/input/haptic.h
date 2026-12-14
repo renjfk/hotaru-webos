@@ -21,6 +21,7 @@ typedef struct {
     uint8_t sent; /* the last level returned */
 } haptic_acc_t;
 
+/* zero the accumulator: a new stream, or one that paused, must not average in an old partial batch */
 void haptic_reset(haptic_acc_t *acc);
 
 /* one frame of interleaved little-endian int16 stereo; true with *level (0..255, both motors) when the

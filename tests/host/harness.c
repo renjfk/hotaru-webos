@@ -619,10 +619,20 @@ static void test_haptic(void) {
     bool off = false;
     for (int i = 0; i < 3; i++) off = haptic_feed(&acc, buf, sizeof(buf), &level) || off;
     expect(off && level == 0, "a frame under the floor is silence, and the motors stop");
-    haptic_frame(buf, 300, 300);
+    haptic_frame(buf, 100, 100);
     bool weak = false;
     for (int i = 0; i < 3; i++) weak = haptic_feed(&acc, buf, sizeof(buf), &level) || weak;
     expect(weak && level == 2, "a weak haptic still turns the motors (at least 2)");
+    haptic_acc_t stale;
+    haptic_reset(&stale);
+    haptic_frame(buf, 8000, 8000);
+    (void)haptic_feed(&stale, buf, sizeof(buf), &level); /* two frames of a batch, then the stream stops */
+    (void)haptic_feed(&stale, buf, sizeof(buf), &level);
+    haptic_reset(&stale); /* what the idle release does */
+    haptic_frame(buf, 100, 100);
+    bool fresh = false;
+    for (int i = 0; i < 3; i++) fresh = haptic_feed(&stale, buf, sizeof(buf), &level) || fresh;
+    expect(fresh && level == 2, "an idle reset drops the partial batch instead of averaging it into the next burst");
     haptic_frame(buf, 32767, 32767);
     bool full = false;
     for (int i = 0; i < 3; i++) full = haptic_feed(&acc, buf, sizeof(buf), &level) || full;

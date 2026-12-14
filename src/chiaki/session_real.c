@@ -165,15 +165,51 @@ static void lib_init(void) {
     g_lib_init = true;
 }
 
+/* ---------- event queue ---------- */
+
+static void sess_push_locked(const session_event_t *ev) {
+    if (g_sess_tail - g_sess_head < EV_QUEUE) g_sessq[g_sess_tail++ % EV_QUEUE] = *ev;
+    else if (ev->type == SESSION_EV_QUIT) g_sessq[(g_sess_tail - 1) % EV_QUEUE] = *ev; /* full: a quit wins */
+}
+
+static void sess_push(const session_event_t *ev) {
+    if (g_lock) SDL_LockMutex(g_lock);
+    sess_push_locked(ev);
+    if (g_lock) SDL_UnlockMutex(g_lock);
+}
+
+static void sess_drop_rumble_locked(void) { /* a session that is over leaves none to turn the motors back on */
+    unsigned w = g_sess_head;
+    for (unsigned i = g_sess_head; i != g_sess_tail; i++) {
+        session_event_t ev = g_sessq[i % EV_QUEUE];
+        if (ev.type != SESSION_EV_RUMBLE) g_sessq[w++ % EV_QUEUE] = ev;
+    }
+    g_sess_tail = w;
+}
+
 /* ---------- rumble from a PS5's haptics (input/haptic.h) ----------
  * The session says it has a DualSense, so a PS5 sends its haptics stream, which plays as rumble. When
- * the stream stops the motors stop: session_poll() sends a release after HAPTIC_IDLE_MS without a frame. */
+ * the stream stops the motors stop: session_poll() sends a release after HAPTIC_IDLE_MS without a frame.
+ * libchiaki calls haptics_frame_cb() on its receive thread; g_lock guards the state it shares with
+ * session_poll(), and its queue push happens in the same critical section, so a release cannot overtake
+ * a level that was just queued. */
 #define HAPTIC_IDLE_MS 150
-static haptic_acc_t g_haptic; /* on the session thread */
-static bool g_haptic_logged;
-static SDL_atomic_t g_haptic_on, g_haptic_at; /* a level above 0 is playing; SDL_GetTicks() of the last frame */
+static haptic_acc_t g_haptic; /* guarded by g_lock */
+static bool g_haptic_logged;  /* session thread, before its first frame */
+static bool g_haptic_live;    /* guarded by g_lock: at least one frame since the last release */
+static bool g_haptic_on;      /* guarded by g_lock: a level above 0 is playing */
+static uint32_t g_haptic_at;  /* guarded by g_lock: SDL_GetTicks() of the last frame */
 
-static void sess_push(const session_event_t *ev);
+/* forget the stream: its partial batch too, so the next burst does not average it in */
+static void haptics_clear(void) {
+    if (g_lock) SDL_LockMutex(g_lock);
+    haptic_reset(&g_haptic);
+    g_haptic_live = false;
+    g_haptic_on = false;
+    g_haptic_at = 0;
+    sess_drop_rumble_locked();
+    if (g_lock) SDL_UnlockMutex(g_lock);
+}
 
 static void haptics_frame_cb(uint8_t *buf, size_t size, void *user) {
     (void)user;
@@ -181,19 +217,15 @@ static void haptics_frame_cb(uint8_t *buf, size_t size, void *user) {
         g_haptic_logged = true;
         log_msg("session: haptics from the console (%zu bytes a frame), played as rumble", size);
     }
-    SDL_AtomicSet(&g_haptic_at, (int)SDL_GetTicks());
-    if (!SDL_AtomicGet(&g_haptic_on)) g_haptic.sent = 0; /* session_poll() released it after a pause */
     uint8_t level;
-    if (!haptic_feed(&g_haptic, buf, size, &level)) return;
-    SDL_AtomicSet(&g_haptic_on, level > 0);
-    session_event_t ev = { .type = SESSION_EV_RUMBLE, .rumble_left = level, .rumble_right = level };
-    sess_push(&ev);
-}
-
-static void sess_push(const session_event_t *ev) {
     if (g_lock) SDL_LockMutex(g_lock);
-    if (g_sess_tail - g_sess_head < EV_QUEUE) g_sessq[g_sess_tail++ % EV_QUEUE] = *ev;
-    else if (ev->type == SESSION_EV_QUIT) g_sessq[(g_sess_tail - 1) % EV_QUEUE] = *ev; /* full: a quit wins */
+    g_haptic_live = true;
+    g_haptic_at = SDL_GetTicks();
+    if (haptic_feed(&g_haptic, buf, size, &level)) {
+        g_haptic_on = level > 0;
+        session_event_t ev = { .type = SESSION_EV_RUMBLE, .rumble_left = level, .rumble_right = level };
+        sess_push_locked(&ev);
+    }
     if (g_lock) SDL_UnlockMutex(g_lock);
 }
 
@@ -533,9 +565,8 @@ static bool session_begin(const stream_settings_t *stream) {
     chiaki_session_set_audio_sink(&g_session, &sink);
     chiaki_session_set_event_cb(&g_session, session_event_cb, NULL);
     chiaki_session_set_video_sample_cb(&g_session, video_sample_cb, NULL);
-    haptic_reset(&g_haptic);
     g_haptic_logged = false;
-    SDL_AtomicSet(&g_haptic_on, 0);
+    haptics_clear();
     if (g_session.connect_info.enable_dualsense) {
         ChiakiAudioSink haptics = { .user = NULL, .header_cb = NULL, .frame_cb = haptics_frame_cb };
         chiaki_session_set_haptics_sink(&g_session, &haptics);
@@ -698,6 +729,7 @@ static int psn_conn_thread(void *data) {
         chiaki_session_fini(&g_session);
         media_end();
         g_session_active = false;
+        haptics_clear();
         log_msg("session: PSN connect cancelled");
     } else {
         log_msg("session: PSN session started with %s", g_host.nickname);
@@ -769,6 +801,7 @@ void session_stop(void) {
     media_end();
     log_msg("session: stopped with %s", g_host.nickname);
     g_session_active = false;
+    haptics_clear();
     g_motion_was = false; /* the next session's motion starts a fresh orientation */
 }
 
@@ -875,16 +908,18 @@ static void stats_tick(void) {
 bool session_poll(session_event_t *out) {
     lock_init();
     stats_tick();
-    if (SDL_AtomicGet(&g_haptic_on) && SDL_GetTicks() - (Uint32)SDL_AtomicGet(&g_haptic_at) > HAPTIC_IDLE_MS &&
-        SDL_AtomicCAS(&g_haptic_on, 1, 0)) {
-        *out = (session_event_t){ .type = SESSION_EV_RUMBLE }; /* the haptics stream stopped: so do the motors */
-        return true;
-    }
     bool got = false;
     if (g_lock) SDL_LockMutex(g_lock);
     if (g_sess_head != g_sess_tail) {
         *out = g_sessq[g_sess_head++ % EV_QUEUE];
         got = true;
+    } else if (g_session_active && g_haptic_live && (Sint32)(SDL_GetTicks() - g_haptic_at) > HAPTIC_IDLE_MS) {
+        /* the stream stopped: drop any partial batch, and release the motors if they still run */
+        haptic_reset(&g_haptic);
+        g_haptic_live = false;
+        got = g_haptic_on;
+        g_haptic_on = false;
+        if (got) *out = (session_event_t){ .type = SESSION_EV_RUMBLE };
     }
     if (g_lock) SDL_UnlockMutex(g_lock);
     return got;
