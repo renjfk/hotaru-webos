@@ -168,6 +168,16 @@ static void lib_init(void) {
 /* ---------- event queue ---------- */
 
 static void sess_push_locked(const session_event_t *ev) {
+    if (ev->type == SESSION_EV_RUMBLE) {
+        /* coalesce: only the latest level matters, and a stall must not fill the queue with old ones */
+        for (unsigned i = g_sess_tail; i != g_sess_head; i--) {
+            unsigned slot = (i - 1) % EV_QUEUE;
+            if (g_sessq[slot].type == SESSION_EV_RUMBLE) {
+                g_sessq[slot] = *ev;
+                return;
+            }
+        }
+    }
     if (g_sess_tail - g_sess_head < EV_QUEUE) g_sessq[g_sess_tail++ % EV_QUEUE] = *ev;
     else if (ev->type == SESSION_EV_QUIT) g_sessq[(g_sess_tail - 1) % EV_QUEUE] = *ev; /* full: a quit wins */
 }
@@ -195,7 +205,7 @@ static void sess_drop_rumble_locked(void) { /* a session that is over leaves non
  * a level that was just queued. */
 #define HAPTIC_IDLE_MS 150
 static haptic_acc_t g_haptic; /* guarded by g_lock */
-static bool g_haptic_logged;  /* session thread, before its first frame */
+static bool g_haptic_logged;  /* receive thread, before its first frame */
 static bool g_haptic_live;    /* guarded by g_lock: at least one frame since the last release */
 static bool g_haptic_on;      /* guarded by g_lock: a level above 0 is playing */
 static uint32_t g_haptic_at;  /* guarded by g_lock: SDL_GetTicks() of the last frame */
@@ -728,7 +738,9 @@ static int psn_conn_thread(void *data) {
         chiaki_session_join(&g_session);
         chiaki_session_fini(&g_session);
         media_end();
+        if (g_lock) SDL_LockMutex(g_lock);
         g_session_active = false;
+        if (g_lock) SDL_UnlockMutex(g_lock);
         haptics_clear();
         log_msg("session: PSN connect cancelled");
     } else {
