@@ -101,7 +101,8 @@ const char *input_pad_title(void);
  * does (hid-sony publishes it in sysfs); a DualSense there is hid-generic and has no battery node.
  * webOS 11's hid-playstation publishes the DualSense's too. */
 bool input_pad_battery(int *pct);
-bool input_pad_rumbles(void); /* the attached controller can rumble on this TV (on webOS 6 a DualSense cannot) */
+bool input_pad_charging(void); /* the controller is on a charger (Charging or Full) */
+bool input_pad_rumbles(void);  /* the attached controller can rumble on this TV (on webOS 6 a DualSense cannot) */
 /* its touchpad reports touches, not only the click (a DualSense on webOS 6: the click; on webOS 11:
  * neither reaches the pad node) */
 bool input_pad_touches(void);

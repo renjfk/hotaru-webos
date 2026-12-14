@@ -506,6 +506,30 @@ bool gamepad_battery(int *pct) {
     return ok;
 }
 
+/* the pad charges (or is full on a charger): its power_supply status, as hid-playstation and hid-sony
+ * publish it. A DualSense on a charger can keep its last low level for a long time, so a low-battery
+ * warning waits while this is true. */
+bool gamepad_battery_charging(void) {
+    if (g_pad_fd < 0) return false;
+    const char *node = strrchr(g_pad_path, '/');
+    if (!node || !node[1]) return false;
+    char dir[512], path[800], word[24];
+    snprintf(dir, sizeof(dir), "%s/%s/device/../../power_supply", sys_input_dir(), node + 1);
+    DIR *d = opendir(dir);
+    if (!d) return false;
+    bool charging = false;
+    for (struct dirent *e; !charging && (e = readdir(d));) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(path, sizeof(path), "%s/%s/status", dir, e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        if (fscanf(f, "%23s", word) == 1) charging = !strcmp(word, "Charging") || !strcmp(word, "Full");
+        fclose(f);
+    }
+    closedir(d);
+    return charging;
+}
+
 static void motion_close(void) {
     if (g_motion_fd < 0) return;
     ioctl(g_motion_fd, EVIOCGRAB, 0);
