@@ -26,7 +26,8 @@ src/
   app.[ch]          state the UI renders: consoles, discovery, connection, registration; glue to config/session
   platform/         display.[ch]: SDL window + streaming texture + LVGL display driver;
                     tv.[ch]: the TV's model and webOS version, for the log
-  input/            remote + controller -> the LVGL keypad indev: keypad.c, gamepad.c (evdev), scroll.c
+  input/            remote + controller -> the LVGL keypad indev: keypad.c, gamepad.c (evdev), scroll.c; haptic.[ch]
+                    a PS5's haptics stream turned into rumble levels
   ui/               ui.[ch] screen assembly and the key sink; home.[ch] + home_settings.c the main menu;
                     stream_menu.[ch] the menu over a running stream; register.[ch] "Add a console";
                     dialog.[ch] confirm card and passcode sheet; controls.[ch] focus-driven controls;

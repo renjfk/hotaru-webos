@@ -42,6 +42,7 @@ What still needs the TV is listed in [TV-CHECKS.md](TV-CHECKS.md).
 | DualSense on webOS 6: the button map (the DualShock 4's); no rumble or touches reach the app | TV (probe) + host |
 | DualSense on webOS 11: the standard Linux layout, rumble and battery, touchpad read from its own node | TV (probe, OLED48C55LA) + host |
 | DualSense on webOS 11: motion sensors read from their own node and sent as gyro, accel and orientation | TV (OLED48C55LA, Astro's Playroom) + host |
+| PS5 rumble: the session reports a DualSense, and the console's haptics stream (it sends no rumble to a DualShock 4) plays on the pad's motors | TV (OLED48C55LA) + host |
 | One controller per session: the TV holds two pads at once, but the PS5 binds one pad to a Remote Play session | TV + lab: [multi-controller-observed.txt](multi-controller-observed.txt) |
 | Switch Pro Controller (vendor 0x057e): mapped by physical position as observed on webOS 11 (B bottom = Cross, A right = Circle, Capture/Plus/Home/Minus, ZL/ZR as full triggers) | TV (OLED48C55LA) + host: [switch-pro-map-observed.txt](switch-pro-map-observed.txt) |
 | Two controllers: a PlayStation pad goes first and the other is held (grabbed, its input dropped); it stands in when the first goes and gives it back when it returns, also mid-stream | TV (OLED48C55LA) + host |
