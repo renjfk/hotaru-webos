@@ -31,6 +31,7 @@ const char *ndl_unavailable_detail(void); /* why not, for the log: the missing s
 /* true on a TV with only the v1 API (webOS 4 and older): H.264 SDR is all it can decode through NDL */
 bool ndl_h264_only(void);
 
+void ndl_load_dimensions(const stream_settings_t *stream, int *width, int *height); /* v2 load, not stream size */
 bool ndl_open(const stream_settings_t *stream); /* init + load (v2) or video/audio open (v1): codec, size,
                                                    PCM 48 kHz stereo */
 void ndl_close(void);                           /* unload + quit */

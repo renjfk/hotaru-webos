@@ -17,6 +17,12 @@
  */
 #include "ndl.h"
 
+void ndl_load_dimensions(const stream_settings_t *stream, int *width, int *height) {
+    bool large = stream->large_hevc && (stream->codec == CODEC_H265 || stream->codec == CODEC_H265_HDR);
+    *width = large ? 3840 : stream->width;
+    *height = large ? 2160 : stream->height;
+}
+
 #ifdef HOTARU_HAVE_NDL
 
 #include "ndl_v1.h"
@@ -224,8 +230,7 @@ bool ndl_open(const stream_settings_t *stream) {
 
     NDL_DIRECTMEDIA_DATA_INFO_T info;
     memset(&info, 0, sizeof(info));
-    info.video.width = (int)stream->width;
-    info.video.height = (int)stream->height;
+    ndl_load_dimensions(stream, &info.video.width, &info.video.height);
     info.video.type = stream->codec == CODEC_H264 ? NDL_VIDEO_TYPE_H264 : NDL_VIDEO_TYPE_H265;
     info.audio.type = NDL_AUDIO_TYPE_PCM;
     info.audio.pcm.type = NDL_AUDIO_TYPE_PCM;
@@ -243,8 +248,9 @@ bool ndl_open(const stream_settings_t *stream) {
     g_hdr_frames = 0;
     g.loaded = true;
     g.loaded_ms = now_ms();
-    log_event(LOG_OK, "NDL", "%dx%d %s%s + PCM %d Hz stereo", stream->width, stream->height,
-              stream->codec == CODEC_H264 ? "H.264" : "H.265", g_hdr ? " HDR" : "", NDL_AUDIO_RATE);
+    log_event(LOG_OK, "NDL", "%dx%d %s%s + PCM %d Hz stereo (load %dx%d)", stream->width, stream->height,
+              stream->codec == CODEC_H264 ? "H.264" : "H.265", g_hdr ? " HDR" : "", NDL_AUDIO_RATE, info.video.width,
+              info.video.height);
     return true;
 }
 

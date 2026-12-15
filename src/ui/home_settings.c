@@ -23,10 +23,10 @@
 #include "motion.h"
 #include "register.h"
 
-#define MAX_ROWS   5
+#define MAX_ROWS   6
 #define SUM_X      (HOME_PROW_W + 40)
 #define SUM_W      (HOME_PANEL_W - SUM_X)
-#define SUM_H      (5 * HOME_PROW_H + 4 * HOME_PROW_GAP)
+#define SUM_H      (6 * HOME_PROW_H + 5 * HOME_PROW_GAP)
 #define SUM_PAD    36
 #define SUM_CW     (SUM_W - 2 * SUM_PAD - 4) /* the summary card's content width (inside its border) */
 #define HOLD_MS    400                       /* presses closer than this are a held key: a meter speeds up */
@@ -76,7 +76,7 @@ static const char *const g_preset_opts[] = { "Data saver", "Balanced", "High qua
 static const char *const g_quality_opts[] = { "720p30", "720p60", "1080p30", "1080p60" };
 
 /* the stream panel's rows, in the order they are built */
-enum { ST_PRESET, ST_QUALITY, ST_CODEC, ST_BITRATE, ST_SMOOTH };
+enum { ST_PRESET, ST_QUALITY, ST_CODEC, ST_BITRATE, ST_SMOOTH, ST_LARGE_HEVC };
 
 static struct {
     lv_obj_t *panel[SET__N];
@@ -239,7 +239,7 @@ static lv_obj_t *summary(int p, const char *over) {
 }
 
 static void build_stream(void) {
-    const stream_settings_t *s = &config_get()->stream;
+    stream_settings_t *s = &config_get()->stream;
     row_seg(add_row(SET_STREAM, "Preset", "Picture and bandwidth in one choice"), g_preset_opts, 4, preset_index(s),
             160);
     row_seg(add_row(SET_STREAM, "Quality", "Resolution and frame rate together"), g_quality_opts, 4, quality_index(s),
@@ -256,6 +256,7 @@ static void build_stream(void) {
     lv_obj_align(r->meter.box, LV_ALIGN_RIGHT_MID, -36, 0);
     row_seg(add_row(SET_STREAM, "Smooth playback", "Hides Wi-Fi stalls, adds this much delay"), g_smooth_opts, 4,
             smooth_index(s->smooth_ms), 130);
+    row_toggle(add_row(SET_STREAM, "Large HEVC", "Helps TVs whose H.265 picture freezes"), &s->large_hevc);
     stream_controls_refresh();
 
     lv_obj_t *c = summary(SET_STREAM, "WHAT THE CONSOLE SENDS");
@@ -443,7 +444,7 @@ static void account_rows_build(void) {
         lv_obj_set_pos(lv_obj_get_child(r->row, 0), 100, 14);
         lv_obj_set_pos(lv_obj_get_child(r->row, 1), 100, 52);
     }
-    if (app_psn_account_count() < CONFIG_MAX_ACCOUNTS) { /* the panel is five rows: no room for a fifth */
+    if (app_psn_account_count() < CONFIG_MAX_ACCOUNTS) { /* four accounts are the most: no Add row then */
         prow_t *add = add_row(SET_ACCOUNT, "Add a PSN account", "Sign in on your phone; it sits next to the others");
         row_action(add, ACT_ADD_ACCOUNT, LV_SYMBOL_PLUS, false);
     }

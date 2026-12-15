@@ -181,6 +181,15 @@ connect (a webOS 4 TV has only the v1 API there, and a direct call to a v2 entry
 - **It decides** the name in `src/media/ndl.c` (`NDL_LIBRARY`): it must be the SONAME the TV ships, not the
   unversioned dev symlink in the SDK sysroot.
 
+On a TV whose H.265 picture freezes while audio continues (issue #26), turn Settings > Stream > **Large HEVC** on,
+reconnect, and repeat with H.265 SDR and HDR. The setting is off by default because unaffected TVs need no workaround.
+
+- **Look for** the usual success line ending in `(load 3840x2160)` while the line starts with the console's real
+  `1920x1080` stream size. With Large HEVC off it ends in `(load 1920x1080)`. HDR must still log `HDR set` and show
+  the TV's HDR indicator. Check picture motion, audio sync, pause, resume and reconnect.
+- **It decides** whether the larger NDL v2 load avoids the TV's decoder or presentation stall. The console request,
+  HEVC bitstream, HDR metadata and picture placement do not change. Host tests cannot exercise the NDL runtime call.
+
 ### 16. A webOS 4 TV streams through the v1 API
 
 On a webOS 4 set (2018-2019, e.g. an OLED C8), start a stream. Such a TV has only the v1 NDL API (issue #7), and

@@ -28,6 +28,7 @@
 #include "input/input_internal.h"
 #include "log.h"
 #include "media/feeder.h"
+#include "media/ndl.h"
 #include "media/pacer.h"
 #include "net/avatar.h"
 #include "net/update.h"
@@ -522,6 +523,7 @@ static void test_persistence(void) {
     c->stream.height = 720;
     c->stream.bitrate_kbps = 23000;
     c->stream.custom = true;
+    c->stream.large_hevc = true;
     c->input.rumble = false;
     c->input.touchpad = false;
     c->session.sleep_on_disconnect = true;
@@ -549,13 +551,13 @@ static void test_persistence(void) {
     const config_host_t *r = config_host(0);
     const config_psn_t *p = config_psn_at(0);
     expect(loaded && c->stream.codec == CODEC_H264 && c->stream.height == 720 && c->stream.bitrate_kbps == 23000 &&
-               c->stream.custom && !c->input.rumble && !c->input.touchpad && c->session.sleep_on_disconnect &&
-               config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) && !strcmp(r->addr, h.addr) &&
-               r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) && !memcmp(r->rp_regist_key, h.rp_regist_key, 16) &&
-               r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) && !memcmp(r->rp_key, h.rp_key, 16) && p->linked &&
-               !memcmp(p->account_id, acc, 8) && !strcmp(p->online_id, "tester") &&
-               !strcmp(p->access_token, "access=token") && !strcmp(p->refresh_token, "refresh-token") &&
-               !strcmp(config_device_uid(), duid),
+               c->stream.custom && c->stream.large_hevc && !c->input.rumble && !c->input.touchpad &&
+               c->session.sleep_on_disconnect && config_host_count() == 1 && r && !strcmp(r->nickname, h.nickname) &&
+               !strcmp(r->addr, h.addr) && r->is_ps5 && !memcmp(r->server_mac, h.server_mac, 6) &&
+               !memcmp(r->rp_regist_key, h.rp_regist_key, 16) && r->via_psn && !memcmp(r->psn_uid, h.psn_uid, 32) &&
+               !memcmp(r->rp_key, h.rp_key, 16) && p->linked && !memcmp(p->account_id, acc, 8) &&
+               !strcmp(p->online_id, "tester") && !strcmp(p->access_token, "access=token") &&
+               !strcmp(p->refresh_token, "refresh-token") && !strcmp(config_device_uid(), duid),
            "settings, consoles, PSN account and device UID survive save + load");
 
     /* bad lines, unknown keys and older builds' keys */
@@ -1087,6 +1089,23 @@ int main(int argc, char **argv) {
         int row = 2; /* Codec */
         expect(home_settings_key(SET_STREAM, &row, LV_KEY_ENTER) && st->codec == CODEC_H265 && !st->hdr,
                "... and Cross on the one-choice row changes nothing, the saved H.265 stays");
+        expect(!st->large_hevc && find_btn(lv_scr_act(), "Large HEVC") &&
+                   find_btn(lv_scr_act(), "Helps TVs whose H.265 picture freezes"),
+               "Large HEVC appears in Stream settings, captioned and off by default");
+        stream_settings_t v = { .codec = CODEC_H265, .width = 1920, .height = 1080 };
+        int w, h;
+        ndl_load_dimensions(&v, &w, &h);
+        expect(w == 1920 && h == 1080, "Large HEVC off keeps the H.265 load at the stream size");
+        v.large_hevc = true;
+        ndl_load_dimensions(&v, &w, &h);
+        expect(w == 3840 && h == 2160 && v.width == 1920 && v.height == 1080,
+               "Large HEVC on loads H.265 at 3840x2160 without changing the stream size");
+        v.codec = CODEC_H265_HDR;
+        ndl_load_dimensions(&v, &w, &h);
+        expect(w == 3840 && h == 2160, "Large HEVC on also covers the H.265 HDR profile");
+        v.codec = CODEC_H264;
+        ndl_load_dimensions(&v, &w, &h);
+        expect(w == 1920 && h == 1080, "Large HEVC on leaves an H.264 load at the stream size");
         printf("== %d failure(s)\n", g_fail);
         return g_fail ? 1 : 0;
     }
@@ -1228,9 +1247,13 @@ int main(int argc, char **argv) {
     stream_settings_t *st = &config_get()->stream;
     key(SDLK_RIGHT);
     expect(st->smooth_ms == 100, "RIGHT on Smooth playback raises it");
+    key(SDLK_DOWN);
+    key(SDLK_RETURN);
+    expect(st->large_hevc, "Cross turns on Large HEVC in Stream settings");
+    key(SDLK_UP);
     key(SDLK_UP); /* Codec: the fine rows Quality and Bitrate are Custom-only */
     expect(home_item() == 2 && !home_stream_row_visible(1) && !home_stream_row_visible(3),
-           "the default preset (Balanced) shows Preset, Codec and Smooth playback only");
+           "the default preset (Balanced) shows Preset, Codec, Smooth playback and Large HEVC only");
     int codec0 = (int)st->codec;
     key(SDLK_RIGHT);
     bool to_hdr = st->codec == CODEC_H265_HDR && st->hdr;
@@ -1269,6 +1292,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 25 && st->bitrate_kbps != 25000; i++) pump(20);
     expect(held_up == 50000 && st->bitrate_kbps == 25000,
            "a held key speeds the bitrate up (1, then 2, then 5 Mbps a step), both ways");
+    overflow_check(lv_scr_act());
     shot("settings-custom");
     key(SDLK_UP);
     key(SDLK_UP);
@@ -1290,7 +1314,8 @@ int main(int argc, char **argv) {
     pump(1000); /* the debounced save */
     config_load();
     expect(config_get()->stream.smooth_ms == 100 && config_get()->stream.codec == CODEC_H265 &&
-               !config_get()->stream.custom && config_get()->stream.bitrate_kbps == 15000,
+               config_get()->stream.large_hevc && !config_get()->stream.custom &&
+               config_get()->stream.bitrate_kbps == 15000,
            "settings edited on Home are saved");
     pad_btn(0x132);
     key(SDLK_RIGHT);

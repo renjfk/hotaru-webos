@@ -11,8 +11,8 @@
 #define HOME_PANEL_Y  468 /* settings panels start here, under the tile row */
 #define HOME_PANEL_W  (1920 - 2 * HOME_SAFE_X)
 #define HOME_PROW_W   1160 /* a settings row; the summary card fills the rest */
-#define HOME_PROW_H   92
-#define HOME_PROW_GAP 10
+#define HOME_PROW_H   84
+#define HOME_PROW_GAP 8
 
 /* where the source of what runs is (AGPL-3.0 section 6), and its releases */
 #define HOME_SOURCE_URL "github.com/renjfk/hotaru-webos"
