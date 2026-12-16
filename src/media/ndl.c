@@ -20,13 +20,16 @@
 #ifdef HOTARU_HAVE_NDL
 
 #include "ndl_v1.h"
+#include "pulse.h"
 
 #define NDL_DIRECTMEDIA_API_VERSION 2
 #include <NDL_directmedia_v2.h>
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/utsname.h>
 #include <time.h>
 
 #include "../log.h"
@@ -86,7 +89,20 @@ static struct {
     bool initialized, loaded;
     uint64_t loaded_ms;
     bool video_error_logged, audio_error_logged;
+    bool pulse_audio; /* v1 on k3lp/k5lp: NDL video, PulseAudio PCM (issue #29) */
 } g;
+
+static bool v1_pulse_audio(void) {
+    struct utsname uts;
+    if (uname(&uts) != 0) {
+        log_msg("ndl: uname failed (%s), keeping NDL audio", strerror(errno));
+        return false;
+    }
+    bool pulse = strstr(uts.release, "k3lp") || strstr(uts.release, "k5lp");
+    log_msg("ndl: kernel %s: %s", uts.release,
+            pulse ? "k3lp/k5lp NDL audio crash workaround, using PulseAudio" : "keeping NDL audio");
+    return pulse;
+}
 
 static bool api_load(void) {
     if (g_api.tried) return g_api.kind != NDL_NONE;
@@ -137,6 +153,7 @@ static bool api_load(void) {
     if (common && ndl_v1_load(lib)) {
         g_api.kind = NDL_V1;
         log_msg("ndl: %s has the v1 API only (webOS 4 and older): H.264 SDR at most", NDL_LIBRARY);
+        g.pulse_audio = v1_pulse_audio();
         return true;
     }
     g_api.missing = missing;  /* set here: reaching this point means a lookup above failed */
@@ -207,18 +224,26 @@ bool ndl_open(const stream_settings_t *stream) {
             return false;
         }
         v1_place((int)stream->width, (int)stream->height);
-        r = ndl_v1_audio_open(2, NDL_AUDIO_RATE);
-        if (r != 0) {
-            log_event(LOG_ERR, "NDL", "DirectAudioOpen failed (%d)", r);
-            ndl_v1_video_close();
-            return false;
+        bool pulse = false;
+        if (g.pulse_audio) {
+            pulse = pulse_open(2, NDL_AUDIO_RATE);
+            if (!pulse)
+                log_event(LOG_WARN, "NDL", "No sound: PulseAudio did not open; NDL audio skipped on this kernel");
+        } else {
+            r = ndl_v1_audio_open(2, NDL_AUDIO_RATE);
+            if (r != 0) {
+                log_event(LOG_ERR, "NDL", "DirectAudioOpen failed (%d)", r);
+                ndl_v1_video_close();
+                return false;
+            }
         }
         g_hdr = false;
         g_hdr_done = true; /* v1 has no DirectVideoSetHDRInfo: the picture stays SDR */
         g.loaded = true;
         g.loaded_ms = now_ms();
-        log_event(LOG_OK, "NDL", "%dx%d H.264 + PCM %d Hz stereo (v1 API)", stream->width, stream->height,
-                  NDL_AUDIO_RATE);
+        const char *audio = g.pulse_audio ? (pulse ? ", sound through PulseAudio" : ", no sound") : "";
+        log_event(LOG_OK, "NDL", "%dx%d H.264 + PCM %d Hz stereo (v1 API%s)", stream->width, stream->height,
+                  NDL_AUDIO_RATE, audio);
         return true;
     }
 
@@ -251,7 +276,8 @@ bool ndl_open(const stream_settings_t *stream) {
 void ndl_close(void) {
     const ndl_api_t *a = &g_api.api;
     if (g.loaded && g_api.kind == NDL_V1) {
-        ndl_v1_audio_close();
+        if (g.pulse_audio) pulse_close();
+        else ndl_v1_audio_close();
         ndl_v1_video_close();
         g.loaded = false;
     } else if (g.loaded) {
@@ -419,6 +445,7 @@ bool ndl_push_video(const uint8_t *nal, size_t len, int64_t pts_us) {
 bool ndl_push_audio(const uint8_t *pcm, size_t len, int64_t pts_us) {
     (void)pts_us;
     if (!g.loaded || !pcm || !len) return false;
+    if (g.pulse_audio) return pulse_write(pcm, len);
     int r = g_api.kind == NDL_V1
                 ? ndl_v1_audio_play(pcm, (unsigned int)len)
                 : g_api.api.audio_play((void *)pcm, (unsigned int)len, (long long)(now_ms() - g.loaded_ms));

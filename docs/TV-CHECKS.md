@@ -171,8 +171,8 @@ action.
 ### 15. The media library is found at runtime
 
 Watch the log from launch, then start a stream. The app no longer links `libNDL_directmedia`; it opens
-`libNDL_directmedia.so.1` at launch (Home's hero line asks for the answer) or, with no console to show, on the first
-connect (a webOS 4 TV has only the v1 API there, and a direct call to a v2 entry point killed the app: issue #5).
+`libNDL_directmedia.so.1` at launch (a webOS 4 TV has only the v1 API there, and a direct call to a v2 entry point
+killed the app: issue #5).
 
 - **Look for** `ndl: libNDL_directmedia.so.1 has the v2 API` once per launch (a near-miss name such as
   `libNDL_directmedia.so` would say `did not open`), then the usual `DirectMediaInit ok`. A webOS 4 TV says
@@ -190,6 +190,9 @@ the app then plays H.264 SDR only.
   `DirectMediaInit ok` and `... H.264 + PCM 48000 Hz stereo (v1 API)`: those are the lines that appear on success,
   the `DirectVideoOpen`/`DirectAudioOpen` calls are logged only when they fail. Settings > Stream > Codec offers
   H.264 alone, and the console is asked for H.264 SDR even if the saved settings say H.265 or HDR.
+  On a `k3lp`/`k5lp` kernel, `ndl: kernel ... using PulseAudio` and `pulse: playback open ...` mark the issue #29
+  workaround: NDL keeps video, PulseAudio plays PCM. `No sound: PulseAudio did not open` leaves video running without
+  audio and does not retry the crashing NDL audio call.
 - **Note** the picture's position (the plane is placed with `NDL_DirectVideoSetArea`, letterboxed if the aspect
   differs), the audio, and whether the first frames arrive. moonlight-tv's compatibility table marks webOS 4.3.0 as
   broken, so the webOS version (first line of the log) matters. A set that misbehaves may need what ss4s's `webos4`

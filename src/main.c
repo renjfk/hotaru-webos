@@ -24,6 +24,7 @@
 #include "config/config.h"
 #include "input/input.h"
 #include "log.h"
+#include "media/ndl.h"
 #include "platform/display.h"
 #include "platform/tv.h"
 #include "ui/splash.h"
@@ -181,6 +182,7 @@ int main(int argc, char **argv) {
     config_load();
     if (probe_requested(argc, argv)) app_probe_force();
     app_init(ui_app_changed);
+    ndl_available(); /* resolve the media API and log its kernel quirks once at launch, even with no console */
     ui_create();
     log_msg("UI created (%dx%d)", lv_disp_get_hor_res(NULL), lv_disp_get_ver_res(NULL));
 #ifndef HOTARU_SIM
