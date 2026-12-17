@@ -26,6 +26,7 @@
 #include "log.h"
 #include "platform/display.h"
 #include "platform/tv.h"
+#include "ui/batt_notice.h"
 #include "ui/splash.h"
 #include "ui/theme.h"
 #include "ui/ui.h"
@@ -212,7 +213,8 @@ int main(int argc, char **argv) {
          * drawn only for the overlay menu (nothing when the menu is hidden) */
         bool streaming = app_conn_state() == CONN_STREAMING;
         display_set_video(streaming);
-        display_set_draw(!streaming || ui_overlay_open());
+        batt_notice_tick(streaming); /* a low-battery pill over the stream, a few seconds at a time */
+        display_set_draw(!streaming || ui_overlay_open() || batt_notice_visible());
         Uint64 t0 = SDL_GetPerformanceCounter();
         lv_timer_handler();
         probe_frame((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());

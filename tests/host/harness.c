@@ -26,6 +26,7 @@
 #include "config/config.h"
 #include "input/haptic.h"
 #include "input/input_internal.h"
+#include "ui/batt_notice.h"
 #include "log.h"
 #include "media/feeder.h"
 #include "media/pacer.h"
@@ -640,6 +641,21 @@ static void test_haptic(void) {
     expect(!haptic_feed(&acc, buf, 3, &level), "a frame shorter than one stereo sample is ignored");
 }
 
+/* the low-battery warning over the stream: 20, 10 and 5 %, then every 2 minutes, again after a charge */
+static void test_batt_warn(void) {
+    batt_warn_t st = { 0 };
+    expect(batt_warn_check(&st, 80, 0) == 0 && batt_warn_check(&st, 21, 1000) == 0, "no warning above 20%");
+    expect(batt_warn_check(&st, 20, 2000) == 20, "a warning at 20%");
+    expect(batt_warn_check(&st, 18, 32000) == 0, "only once per step");
+    expect(batt_warn_check(&st, 12, 62000) == 0 && batt_warn_check(&st, 10, 92000) == 10, "the next one at 10%");
+    expect(batt_warn_check(&st, 4, 122000) == 5, "and at 5%");
+    expect(batt_warn_check(&st, 4, 182000) == 0, "below 5% not every reading");
+    expect(batt_warn_check(&st, 3, 122000 + BATT_WARN_REPEAT_MS) == 5, "but every 2 minutes");
+    expect(batt_warn_check(&st, 16, 400000) == 0 && batt_warn_check(&st, 30, 430000) == 0,
+           "a charging pad is not warned while it rises");
+    expect(batt_warn_check(&st, 20, 460000) == 20, "after a charge, 20% warns again");
+}
+
 static void test_tv_identity(void) {
     char dir[600], missing[600];
     snprintf(dir, sizeof(dir), "%s/tv", g_config_dir);
@@ -1047,6 +1063,7 @@ int main(int argc, char **argv) {
     theme_init(disp);
     if (!v1_settings) {
         test_persistence();
+        test_batt_warn();
         test_tv_identity();
         test_haptic();
         test_host_identity();
@@ -1096,6 +1113,11 @@ int main(int argc, char **argv) {
     expect(input_pad_state() == PAD_ONLINE, "startup grabs the pad");
     int pct = -1;
     expect(input_pad_battery(&pct) && pct == 60, "the DualShock 4's level comes from its uhid power_supply node");
+    expect(!input_pad_charging(), "a pad with no power_supply status is not charging");
+    fake_sysfs_supply("event9", "status", "Charging");
+    expect(input_pad_charging(), "a pad whose power_supply status says Charging is on a charger");
+    fake_sysfs_supply("event9", "status", "Discharging");
+    expect(!input_pad_charging(), "... and Discharging is not");
     expect(strcmp(home_pad_battery(), "Battery 60%") == 0, "Home's controller card shows the battery level");
     pump(900); /* the entrance animations */
 
@@ -2777,6 +2799,11 @@ int main(int argc, char **argv) {
     expect(g_fail == fails_d, "no overflow on the Disconnect card's hints");
     lv_disp_get_default()->driver->screen_transp = 1;
     shot_ex("stream-menu-sleep", true);
+    batt_notice_show(4, 5); /* the low-battery pill, over the video */
+    pump(100);
+    expect(batt_notice_visible(), "the low-battery pill shows over the stream");
+    shot_ex("batt-notice", true);
+    batt_notice_hide();
     lv_disp_get_default()->driver->screen_transp = 0;
     bool still_streaming = app_conn_state() == CONN_STREAMING && ui_overlay_open();
     key(SDLK_RETURN); /* one Cross ends the stream */
