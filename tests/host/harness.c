@@ -25,6 +25,8 @@
 #include "chiaki/session.h"
 #include "config/config.h"
 #include "input/haptic.h"
+#include "input/dshaptic.h"
+#include "input/dstrigger.h"
 #include "input/input_internal.h"
 #include "log.h"
 #include "media/feeder.h"
@@ -640,6 +642,41 @@ static void test_haptic(void) {
     expect(!haptic_feed(&acc, buf, 3, &level), "a frame shorter than one stereo sample is ignored");
 }
 
+/* a PS5's L2/R2 effect as the DualSense output report; the CRC was checked against zlib */
+static void test_dstrigger(void) {
+    ds_trigger_t l = { .mode = DS_TRIGGER_OFF }, r = { .mode = 0x21 };
+    for (int i = 0; i < DS_TRIGGER_PARAMS; i++) r.param[i] = (uint8_t)(i + 1);
+    uint8_t buf[DS_REPORT_MAX];
+    size_t n = ds_trigger_report(buf, true, 3, &l, &r);
+    expect(n == 78 && buf[0] == 0x31 && buf[1] == 0x30 && buf[2] == 0x10,
+           "a Bluetooth trigger report is 0x31, 78 bytes, with the sequence and the 0x10 tag");
+    expect(buf[3] == 0x0c && buf[13] == 0x21 && buf[14] == 1 && buf[23] == 10 && buf[24] == DS_TRIGGER_OFF,
+           "it sets only the trigger flags, the right effect at 10 and the left at 21");
+    uint32_t crc = (uint32_t)buf[74] | (uint32_t)buf[75] << 8 | (uint32_t)buf[76] << 16 | (uint32_t)buf[77] << 24;
+    expect(crc == 0x5ceca37fu, "its CRC32 is seeded with 0xA2 and covers the first 74 bytes");
+    (void)ds_trigger_report(buf, true, 19, &l, &r);
+    expect(buf[1] == 0x30, "the sequence wraps at 16");
+    n = ds_trigger_report(buf, false, 3, &l, &r);
+    expect(n == 48 && buf[0] == 0x02 && buf[1] == 0x0c && buf[11] == 0x21 && buf[22] == DS_TRIGGER_OFF,
+           "a USB trigger report is 0x02, 48 bytes, without a sequence or CRC");
+}
+
+/* a PS5's haptics as a DualSense's Bluetooth report 0x32; the CRC was checked against zlib */
+static void test_dshaptic(void) {
+    int8_t frames[DSH_FRAMES * 2];
+    for (int i = 0; i < DSH_FRAMES * 2; i++) frames[i] = (int8_t)(i * 7 - 100);
+    uint8_t buf[DSH_REPORT_SIZE];
+    size_t n = dsh_report(buf, 5, frames);
+    expect(n == 142 && buf[0] == 0x32 && buf[1] == 0, "a haptics report is 0x32, 142 bytes, tag 0");
+    expect(buf[2] == 0x91 && buf[3] == 7 && buf[4] == 0xFE && buf[9] == 0xFF && buf[10] == 5,
+           "sub-packet 0x11 carries the flags with the microphone bit clear, and the counter");
+    expect(buf[11] == 0x92 && buf[12] == 64 && (int8_t)buf[13] == -100 && buf[76] == (uint8_t)(63 * 7 - 100),
+           "sub-packet 0x12 carries the 32 stereo frames as they are");
+    uint32_t crc = (uint32_t)buf[138] | (uint32_t)buf[139] << 8 | (uint32_t)buf[140] << 16 | (uint32_t)buf[141] << 24;
+    expect(crc == 0x4edfa246u, "its CRC32 is seeded with 0xA2 and covers the first 138 bytes");
+    expect(!dsh_active(), "without a Bluetooth DualSense the haptics stay rumble");
+}
+
 static void test_tv_identity(void) {
     char dir[600], missing[600];
     snprintf(dir, sizeof(dir), "%s/tv", g_config_dir);
@@ -1049,6 +1086,8 @@ int main(int argc, char **argv) {
         test_persistence();
         test_tv_identity();
         test_haptic();
+        test_dstrigger();
+        test_dshaptic();
         test_host_identity();
         test_psn_account_id();
         test_avatar();
