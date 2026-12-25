@@ -248,6 +248,7 @@ static const char *btn_name(uint32_t b) {
 
 typedef struct { int value, min, max; } axis_t;
 static int g_pad_fd = -1;
+static unsigned g_pad_serial; /* grabs so far: gamepad_serial() */
 static axis_t g_lx = { 128, 0, 255 }, g_ly = { 128, 0, 255 }, g_rx = { 128, 0, 255 }, g_ry = { 128, 0, 255 };
 static axis_t g_l2 = { 0, 0, 255 }, g_r2 = { 0, 0, 255 };
 
@@ -509,6 +510,8 @@ bool gamepad_battery(int *pct) {
 /* the pad charges (or is full on a charger): its power_supply status, as hid-playstation and hid-sony
  * publish it. A DualSense on a charger can keep its last low level for a long time, so a low-battery
  * warning waits while this is true. */
+unsigned gamepad_serial(void) { return g_pad_serial; }
+
 bool gamepad_battery_charging(void) {
     if (g_pad_fd < 0) return false;
     const char *node = strrchr(g_pad_path, '/');
@@ -1012,6 +1015,7 @@ bool gamepad_try_acquire(void) {
         g_ff_id = -1;
         g_rum_l = g_rum_r = 0;
         g_pad_fd = fd;
+        g_pad_serial++;
         g_pad_seen = true;
         int pct;
         if (gamepad_battery(&pct)) log_msg("gamepad: battery %d%%", pct);

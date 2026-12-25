@@ -12,14 +12,18 @@ static SDL_Renderer *g_ren;
 static SDL_Texture *g_tex;
 static lv_disp_t *g_disp;
 static bool g_video;       /* streaming: clear the app surface transparent (NDL plane below) */
-static bool g_draw = true; /* draw the LVGL UI (false while streaming with the menu hidden) */
+static bool g_draw = true; /* draw the LVGL UI (false while streaming with nothing over the video) */
+static bool g_repaint;     /* streaming: repaint the whole surface every tick (the menu over the stream) */
 
 /* the NDL video plane is composited below the app surface: while the menu is open over the
- * stream, keep repainting it. With the menu hidden LVGL does not render at all (display_set_draw) */
+ * stream, keep repainting it. Anything else over the stream (the low-battery pill) is drawn when
+ * it changes only, and with nothing over it LVGL does not render at all (display_set_draw) */
 static void video_tick(lv_timer_t *t) {
     (void)t;
-    if (g_video && g_draw) lv_obj_invalidate(lv_scr_act());
+    if (g_video && g_draw && g_repaint) lv_obj_invalidate(lv_scr_act());
 }
+
+void display_set_repaint(bool on) { g_repaint = on; }
 
 /* one empty frame: transparent over the video, black otherwise */
 static void present_empty(void) {

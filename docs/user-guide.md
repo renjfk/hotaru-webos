@@ -130,6 +130,9 @@ Settings. The TV remote's arrows, OK and Back do the same.
   A Switch Pro Controller works too, mapped by position as on a PlayStation pad (B is Cross, A Circle, Y Square, X
   Triangle); ZL and ZR count as fully pressed triggers, Minus is the touchpad click and Capture + Plus opens the menu
   over the game. Its battery shows as a rough level (its driver reports Full, High, Normal or Low, not a percentage).
+  During a game, a pill at the top of the picture shows the controller's battery level when it reaches 20% and
+  10%, and again every 2 minutes below 10%; not while the controller charges. A DualShock 4 reports its level in
+  steps of 10%, a DualSense in steps of 10% from 5%.
   With two controllers on, a PlayStation one is used and the other waits; it takes over when the first is
   turned off, also during a game, and hands back when that one is on again.
   A PS5 sends its vibration as DualSense haptics; Hotaru plays them on the controller's rumble motors, so they feel

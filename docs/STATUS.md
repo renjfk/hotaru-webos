@@ -33,6 +33,7 @@ What still needs the TV is listed in [TV-CHECKS.md](TV-CHECKS.md).
 | Each account's PSN avatar (the community `profile2`, which the Remote Play token may read), kept as `conf/avatar-<id>.png` | TV |
 | DualShock 4: grab, the button map, forwarding to the console, rumble | TV (probe + earlier builds) + host |
 | DualShock 4 battery on Home, the Controller panel and the stream menu (sysfs `power_supply`) | TV (probe) + host |
+| Low-battery pill over the stream: at 20% and 10%, then every 2 minutes from 10%; not while the pad charges; afresh per stream and per controller; drawn once, without the menu's full repaint | host; an earlier build (warnings at 20, 10 and 5%, full repaint) on the TV (OLED48C55LA); the single present over the NDL plane not yet seen on a TV |
 | DualShock 3 on hid-sony: the Sixaxis layout normalised, the D-pad as buttons, the triggers as pressures, no rumble | TV (a tester's pass on an OLED C8: [TV-CHECKS](TV-CHECKS.md) 17) + host |
 | Home, Add a console, the dialogs, the menu over the game (this UI) | host + simulator: the earlier tabbed UI ran on the TV |
 | Console discovery: state, firmware, waking before connecting, following an address | host (simulated console) |

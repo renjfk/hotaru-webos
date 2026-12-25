@@ -322,6 +322,21 @@ static void fake_sysfs(void) {
     fake_sysfs_pad("event9");  /* the pad the tests start on */
     fake_sysfs_pad("event12"); /* ... and the one they replug later (a DualSense takes event13) */
 }
+/* runs batt_notice_tick() beside the app for `ms`, as main.c does; counts the times the pill comes up and keeps
+ * its last text */
+static int batt_pump(int ms, bool streaming, char *last, size_t n) {
+    int shown = 0;
+    for (int t = 0; t < ms; t += 5) {
+        bool was = batt_notice_visible();
+        batt_notice_tick(streaming);
+        if (!was && batt_notice_visible()) {
+            shown++;
+            snprintf(last, n, "%s", batt_notice_text());
+        }
+        pump(5);
+    }
+    return shown;
+}
 static void pad_ev(int type, int code, int value) {
     struct input_event ev;
     memset(&ev, 0, sizeof(ev));
@@ -641,19 +656,44 @@ static void test_haptic(void) {
     expect(!haptic_feed(&acc, buf, 3, &level), "a frame shorter than one stereo sample is ignored");
 }
 
-/* the low-battery warning over the stream: 20, 10 and 5 %, then every 2 minutes, again after a charge */
+/* the low-battery warning over the stream, on the levels the drivers report: a DualShock 4 on hid-sony
+ * walks 30, 20, 10, a DualSense on hid-playstation 25, 15, 5. A warning at 20% and at 10%, then every
+ * 2 minutes from 10% down, and again after a charge */
+static int batt_run(batt_warn_t *st, const int *pct, int n, uint32_t *now, uint32_t step_ms, int *steps) {
+    int shown = 0;
+    for (int i = 0; i < n; i++, *now += step_ms) {
+        int s = batt_warn_check(st, pct[i], *now);
+        if (s) steps[shown++] = s;
+    }
+    return shown;
+}
 static void test_batt_warn(void) {
     batt_warn_t st = { 0 };
+    uint32_t now = 1000;
+    int steps[16];
+    /* readings 30 s apart, as the tick polls */
+    const int ds4[] = { 30, 20, 20, 10, 10, 10 };
+    int n = batt_run(&st, ds4, 6, &now, 30000, steps);
+    expect(n == 2 && steps[0] == BATT_LOW && steps[1] == BATT_CRIT,
+           "a DualShock 4 (30, 20, 10): a warning at 20% and at 10%, once per step");
+    const int ds4_more[] = { 10, 10, 10, 10 }; /* on to 3 minutes after the 10% warning, still at 10% */
+    n = batt_run(&st, ds4_more, 4, &now, 30000, steps);
+    expect(n == 1 && steps[0] == BATT_CRIT, "... and at 10% the warning comes back every 2 minutes");
+
+    st = (batt_warn_t){ 0 };
+    now = 1000;
+    const int ds[] = { 25, 15, 15, 5, 5, 5, 5, 5, 5, 5 };
+    n = batt_run(&st, ds, 10, &now, 30000, steps);
+    expect(n == 3 && steps[0] == BATT_LOW && steps[1] == BATT_CRIT && steps[2] == BATT_CRIT,
+           "a DualSense (25, 15, 5): 20% at 15, 10% at 5, then again 2 minutes later");
+
+    st = (batt_warn_t){ 0 };
     expect(batt_warn_check(&st, 80, 0) == 0 && batt_warn_check(&st, 21, 1000) == 0, "no warning above 20%");
-    expect(batt_warn_check(&st, 20, 2000) == 20, "a warning at 20%");
-    expect(batt_warn_check(&st, 18, 32000) == 0, "only once per step");
-    expect(batt_warn_check(&st, 12, 62000) == 0 && batt_warn_check(&st, 10, 92000) == 10, "the next one at 10%");
-    expect(batt_warn_check(&st, 4, 122000) == 5, "and at 5%");
-    expect(batt_warn_check(&st, 4, 182000) == 0, "below 5% not every reading");
-    expect(batt_warn_check(&st, 3, 122000 + BATT_WARN_REPEAT_MS) == 5, "but every 2 minutes");
-    expect(batt_warn_check(&st, 16, 400000) == 0 && batt_warn_check(&st, 30, 430000) == 0,
-           "a charging pad is not warned while it rises");
-    expect(batt_warn_check(&st, 20, 460000) == 20, "after a charge, 20% warns again");
+    expect(batt_warn_check(&st, 10, 2000) == BATT_CRIT, "a first reading at 10% warns for 10% straight away");
+    expect(batt_warn_check(&st, 20, 30000) == 0,
+           "a pad that rises from 10% to 20% is not warned for 20% on the way up");
+    expect(batt_warn_check(&st, 30, 60000) == 0 && batt_warn_check(&st, 20, 90000) == BATT_LOW,
+           "after a charge, 20% warns again");
 }
 
 static void test_tv_identity(void) {
@@ -1371,6 +1411,54 @@ int main(int argc, char **argv) {
     pad_plug("event12");
     pump(1800);
     expect(input_pad_state() == PAD_ONLINE, "replug on a new node -> reconnected");
+
+    /* the low-battery pill's tick: the first reading 3 s into a stream, the pill up for 6 s, every 2 minutes
+     * from 10% down, nothing while the pad charges, a fresh start per stream and per controller */
+    {
+        char last[96] = "";
+        fake_sysfs_supply("event12", "capacity", "20");
+        int n0 = batt_pump(2900, true, last, sizeof(last));
+        int n1 = batt_pump(200, true, last, sizeof(last));
+        expect(n0 == 0 && n1 == 1 && strcmp(strstr(last, "Controller"), "Controller battery 20%") == 0,
+               "the first reading comes 3 s into the stream; at 20% the pill shows the level, and only that");
+        batt_pump(5800, true, last, sizeof(last));
+        bool up = batt_notice_visible();
+        batt_pump(200, true, last, sizeof(last));
+        expect(up && !batt_notice_visible(), "the pill stays up for 6 s");
+        fake_sysfs_supply("event12", "capacity", "10");
+        int n10 = batt_pump(24000, true, last, sizeof(last));
+        expect(n10 == 1 && strstr(last, "Controller battery 10%"), "the next reading, 30 s on, warns at 10%");
+        int rep = batt_pump(120000, true, last, sizeof(last));
+        expect(rep == 1, "at 10% the pill comes back 2 minutes later");
+        fake_sysfs_supply("event12", "status", "Charging");
+        int chg = batt_pump(150000, true, last, sizeof(last));
+        fake_sysfs_supply("event12", "status", "Discharging");
+        int off = batt_pump(31000, true, last, sizeof(last));
+        expect(chg == 0 && off == 1, "nothing while the pad charges; off the charger, 10% warns again");
+        batt_notice_tick(false);
+        bool gone = !batt_notice_visible();
+        int again = batt_pump(3100, true, last, sizeof(last));
+        expect(gone && again == 1, "the pill goes with the stream, and the next stream warns afresh");
+        /* another controller during the stream, at 20%: the warnings at 10% were the last pad's */
+        batt_pump(6100, true, last, sizeof(last));
+        fake_sysfs_supply("event9", "capacity", "20");
+        unsigned serial = input_pad_serial();
+        pad_unplug();
+        pump(100);
+        pad_plug("event9");
+        pump(1800);
+        int swap = batt_pump(3100, true, last, sizeof(last));
+        expect(input_pad_serial() != serial && swap == 1 && strstr(last, "Controller battery 20%"),
+               "a controller grabbed during the stream starts afresh: 20% warns for it");
+        batt_notice_tick(false);
+        fake_sysfs_supply("event9", "capacity", "60");
+        fake_sysfs_supply("event12", "capacity", "60");
+        pad_unplug();
+        pump(100);
+        pad_plug("event12");
+        pump(1800);
+        expect(input_pad_state() == PAD_ONLINE && !batt_notice_visible(), "... and the pad is back, the pill gone");
+    }
     pad_unplug();
     pump(100);
     setenv("SHIM_PAD_NAME", "DualSense Wireless Controller", 1);
@@ -2799,11 +2887,27 @@ int main(int argc, char **argv) {
     expect(g_fail == fails_d, "no overflow on the Disconnect card's hints");
     lv_disp_get_default()->driver->screen_transp = 1;
     shot_ex("stream-menu-sleep", true);
-    batt_notice_show(4, 5); /* the low-battery pill, over the video */
+    /* the low-battery pill over the video, with the pad at the level it shows */
+    const char *pad_node = strrchr(g_node, '/') + 1;
+    int pct_before = -1;
+    bool had_batt = input_pad_battery(&pct_before);
+    fake_sysfs_supply(pad_node, "capacity", "10");
+    stream_menu_refresh();
+    int low = -1;
+    bool read_low = input_pad_battery(&low);
+    batt_notice_show(low, BATT_CRIT);
     pump(100);
-    expect(batt_notice_visible(), "the low-battery pill shows over the stream");
+    expect(read_low && low == 10 && batt_notice_visible() && strstr(batt_notice_text(), "Controller battery 10%") &&
+               !strstr(batt_notice_text(), "charge"),
+           "the low-battery pill shows over the stream with the pad's own level, and only the level");
     shot_ex("batt-notice", true);
     batt_notice_hide();
+    if (had_batt) {
+        char back[8];
+        snprintf(back, sizeof(back), "%d", pct_before);
+        fake_sysfs_supply(pad_node, "capacity", back);
+    }
+    stream_menu_refresh();
     lv_disp_get_default()->driver->screen_transp = 0;
     bool still_streaming = app_conn_state() == CONN_STREAMING && ui_overlay_open();
     key(SDLK_RETURN); /* one Cross ends the stream */

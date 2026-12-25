@@ -29,7 +29,8 @@ src/
   input/            remote + controller -> the LVGL keypad indev: keypad.c, gamepad.c (evdev), scroll.c; haptic.[ch]
                     a PS5's haptics stream turned into rumble levels
   ui/               ui.[ch] screen assembly and the key sink; home.[ch] + home_settings.c the main menu;
-                    stream_menu.[ch] the menu over a running stream; register.[ch] "Add a console";
+                    stream_menu.[ch] the menu over a running stream; batt_notice.[ch] the low-battery pill
+                    over the stream; register.[ch] "Add a console";
                     dialog.[ch] confirm card and passcode sheet; controls.[ch] focus-driven controls;
                     motion.[ch] tweens; art.[ch] device illustrations and the account avatars, decoded and
                     scaled once per size; theme.[ch] tokens and styles; widgets.[ch], logo.[ch], log_view.[ch],
