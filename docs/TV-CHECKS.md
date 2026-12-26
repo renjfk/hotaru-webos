@@ -114,7 +114,8 @@ or webOS version: pair a DualSense with the TV and launch with probe mode.
   and the right stick on ABS_RX/RY is the standard Linux layout of a TV whose kernel driver (hid-playstation) owns
   the pad; `gamepad.c` normalises it (`std_key()`, `std_abs()`), so a button that lands wrong there is a fix in
   `std_key()`, and its log belongs beside `docs/dualsense-map-linux-observed.txt`. Note whether `pad: force feedback
-  rumble` is listed: adaptive triggers, the lightbar and haptics need raw HID output, which evdev does not offer.
+  rumble` is listed, and what `gamepad: adaptive triggers` says: the trigger effects need raw HID output, which
+  evdev does not offer, so they go to the pad's hidraw node (only over USB, or over Bluetooth on hid-playstation).
 
 ### 9. HDR10
 

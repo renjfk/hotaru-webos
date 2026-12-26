@@ -297,7 +297,8 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
     }
     if (req == EVIOCGID) {
         struct input_id *id = arg;
-        id->bustype = 5;
+        const char *bus = getenv("SHIM_PAD_BUS"); /* 3 is USB; Bluetooth (5) without it */
+        id->bustype = bus ? (uint16_t)atoi(bus) : 5;
         if (nintendo) {
             id->vendor = 0x057e;
             id->product = 0x2009;

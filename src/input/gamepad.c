@@ -537,17 +537,20 @@ bool gamepad_battery_charging(void) {
 /* ---------- adaptive triggers (the pad's hidraw node) ---------- */
 
 /* A DualSense's trigger effects have no evdev interface (see dstrigger.h): they go to the hidraw node
- * of the same HID device, found the way the battery is, in <hid device>/hidraw/. On a TV the node is
- * root:composit 0660 (webOS 11, docs/dualsense-map-linux-observed.txt). Without it, the triggers stay
- * plain and everything else works as before. */
+ * of the same HID device, found the way the battery is, in <hid device>/hidraw/. On webOS 11 the node is
+ * root, group 505, 0660, and the app opens it for writing (docs/dualsense-map-linux-observed.txt, the hidraw
+ * part). webOS 6 makes none (docs/dualsense-map-observed.txt). Without it, the triggers stay plain and
+ * everything else works as before. */
 #ifndef BUS_BLUETOOTH
 #define BUS_BLUETOOTH 0x05
 #endif
 static int g_hidraw_fd = -1;
 static bool g_hidraw_bt;
 static uint8_t g_hidraw_seq;
-static bool g_trig_set; /* an effect other than off was sent: free the triggers before letting go */
-static ds_trigger_t g_trig_l, g_trig_r;
+static bool g_trig_set;                 /* an effect other than off was sent: free the triggers before letting go */
+static ds_trigger_t g_trig_l, g_trig_r; /* what the pad plays now, as far as the writes went through */
+/* what the game asked for last: written again when the node opens */
+static ds_trigger_t g_want_l = { .mode = DS_TRIGGER_OFF }, g_want_r = { .mode = DS_TRIGGER_OFF };
 
 static const char *hidraw_dev_dir(void) {
     const char *env = getenv("HOTARU_HIDRAW_DIR");
@@ -564,15 +567,17 @@ static void hidraw_send(const ds_trigger_t *l, const ds_trigger_t *r) {
     g_trig_set = l->mode != DS_TRIGGER_OFF || r->mode != DS_TRIGGER_OFF;
 }
 
+static const ds_trigger_t g_trig_off = { .mode = DS_TRIGGER_OFF };
+
 static void hidraw_close(void) {
     if (g_hidraw_fd < 0) return;
-    if (g_trig_set) {
-        ds_trigger_t off = { .mode = DS_TRIGGER_OFF };
-        hidraw_send(&off, &off); /* no resistance left behind, in other apps or on the console */
-    }
+    if (g_trig_set)
+        hidraw_send(&g_trig_off, &g_trig_off); /* no resistance left behind, in other apps or on the console */
     close(g_hidraw_fd);
     g_hidraw_fd = -1;
     g_trig_set = false;
+    /* the write above fails when the node is already gone: a pad that comes back starts plain either way */
+    g_trig_l = g_trig_r = g_trig_off;
 }
 
 static void hidraw_open(int pad_fd, const char *pad_path, const char *pad_name) {
@@ -622,24 +627,30 @@ static void hidraw_open(int pad_fd, const char *pad_path, const char *pad_name) 
     g_hidraw_bt = bt;
     g_hidraw_seq = 0;
     g_trig_set = false;
+    g_trig_l = g_trig_r = g_trig_off;
     log_msg("gamepad: adaptive triggers yes (%s, %s)", dev, g_hidraw_bt ? "Bluetooth" : "USB");
+    /* a pad switched off and on during a stream: the console may send an effect only when it changes, so the
+     * last one goes out again now */
+    if (g_want_l.mode != DS_TRIGGER_OFF || g_want_r.mode != DS_TRIGGER_OFF) hidraw_send(&g_want_l, &g_want_r);
 }
 
 void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]) {
-    if (g_hidraw_fd < 0) return;
     ds_trigger_t l, r;
     l.mode = left[0];
     memcpy(l.param, left + 1, DS_TRIGGER_PARAMS);
     r.mode = right[0];
     memcpy(r.param, right + 1, DS_TRIGGER_PARAMS);
+    g_want_l = l; /* kept with no node open too: a pad that comes back gets it (hidraw_open) */
+    g_want_r = r;
+    if (g_hidraw_fd < 0) return;
     if (!memcmp(&l, &g_trig_l, sizeof(l)) && !memcmp(&r, &g_trig_r, sizeof(r))) return;
     hidraw_send(&l, &r);
 }
 
 void gamepad_triggers_off(void) {
+    g_want_l = g_want_r = g_trig_off;
     if (g_hidraw_fd < 0 || !g_trig_set) return;
-    ds_trigger_t off = { .mode = DS_TRIGGER_OFF };
-    hidraw_send(&off, &off);
+    hidraw_send(&g_trig_off, &g_trig_off);
 }
 
 static void motion_close(void) {

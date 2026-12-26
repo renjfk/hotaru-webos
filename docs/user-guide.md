@@ -124,8 +124,9 @@ Settings. The TV remote's arrows, OK and Back do the same.
 - **Controller**: rumble (turning it on gives a short buzz), whether the touchpad's touches reach the console, and the
   controller in use. A DualSense works for every stick and trigger and every button but Mute. On webOS 6 it cannot
   rumble and only its touchpad click reaches the console; on webOS 11 it rumbles, and its touches, its click and its
-  motion (gyro aiming, in games that offer it) reach the console too. Adaptive trigger effects never reach the console
-  on either version. A DualShock 4 rumbles and its touchpad works. A DualShock 3 plays with every button, both sticks,
+  motion (gyro aiming, in games that offer it) reach the console too. On webOS 11 a PS5 game's adaptive trigger effects
+  (the resistance in L2 and R2) play on the DualSense too, over Bluetooth and USB; on webOS 6 they do not, as the
+  TV gives the app no way to send them. The Rumble setting turns them off with the rumble. A DualShock 4 rumbles and its touchpad works. A DualShock 3 plays with every button, both sticks,
   its D-pad and its analog L2/R2, but it has no touchpad and no rumble, and Select + Start opens the menu over the game.
   A Switch Pro Controller works too, mapped by position as on a PlayStation pad (B is Cross, A Circle, Y Square, X
   Triangle); ZL and ZR count as fully pressed triggers, Minus is the touchpad click and Capture + Plus opens the menu

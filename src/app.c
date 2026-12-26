@@ -421,6 +421,8 @@ void app_quit(void) {
     disc_set(false);
     session_stop(); /* release the session thread before the logger closes */
     session_reg_stop();
+    input_rumble(0, 0); /* main.c exits without letting the pad go: free the motors and the triggers here */
+    input_triggers_off();
     g_running = false;
 }
 

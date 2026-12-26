@@ -168,11 +168,12 @@ static void lib_init(void) {
 /* ---------- event queue ---------- */
 
 static void sess_push_locked(const session_event_t *ev) {
-    if (ev->type == SESSION_EV_RUMBLE) {
-        /* coalesce: only the latest level matters, and a stall must not fill the queue with old ones */
+    if (ev->type == SESSION_EV_RUMBLE || ev->type == SESSION_EV_TRIGGERS) {
+        /* coalesce: only the latest level or effect matters, and a stall must not fill the queue with old
+         * ones (a full queue drops the newest, which can be the one that turns the motors or the triggers off) */
         for (unsigned i = g_sess_tail; i != g_sess_head; i--) {
             unsigned slot = (i - 1) % EV_QUEUE;
-            if (g_sessq[slot].type == SESSION_EV_RUMBLE) {
+            if (g_sessq[slot].type == ev->type) {
                 g_sessq[slot] = *ev;
                 return;
             }
@@ -188,11 +189,13 @@ static void sess_push(const session_event_t *ev) {
     if (g_lock) SDL_UnlockMutex(g_lock);
 }
 
-static void sess_drop_rumble_locked(void) { /* a session that is over leaves none to turn the motors back on */
+/* a session that is over leaves no rumble level or trigger effect queued to turn the motors or the
+ * resistance back on after the app has freed them (conn_close) */
+static void sess_drop_feedback_locked(void) {
     unsigned w = g_sess_head;
     for (unsigned i = g_sess_head; i != g_sess_tail; i++) {
         session_event_t ev = g_sessq[i % EV_QUEUE];
-        if (ev.type != SESSION_EV_RUMBLE) g_sessq[w++ % EV_QUEUE] = ev;
+        if (ev.type != SESSION_EV_RUMBLE && ev.type != SESSION_EV_TRIGGERS) g_sessq[w++ % EV_QUEUE] = ev;
     }
     g_sess_tail = w;
 }
@@ -217,7 +220,7 @@ static void haptics_clear(void) {
     g_haptic_live = false;
     g_haptic_on = false;
     g_haptic_at = 0;
-    sess_drop_rumble_locked();
+    sess_drop_feedback_locked();
     if (g_lock) SDL_UnlockMutex(g_lock);
 }
 

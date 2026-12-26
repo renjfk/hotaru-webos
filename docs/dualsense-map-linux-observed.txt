@@ -80,3 +80,14 @@ CONCLUSIONS
 - Rumble works through the node's FF_RUMBLE.
 - Touchpad touches and the click are on their own node; the app finds it by name ("<pad name> Touchpad")
   and uniq, and reads and grabs it next to the pad.
+
+hidraw (adaptive trigger effects), the same TV (webOS 11.2.0, kernel 6.12.44), a root shell with the pad
+on Bluetooth, 2026-12-26:
+  crw-rw----    1 0        505       242,   0 Dec 26 11:33 /dev/hidraw0
+  /sys/class/hidraw/hidraw0 -> ../../../0005:054C:0CE6.0001   driver -> .../bus/hid/drivers/playstation
+  crw-------    1 0        0          10, 239 Jan  1  1970 /dev/uhid
+- The node is root, group 505, mode 0660, and the kernel makes it only while the pad is on (no
+  /dev/hidraw* with the pad off). /dev/uhid is root-only.
+- The app, run as its normal user (the owner of its conf/ folder, uid 5992, not in /etc/passwd), opened
+  it for writing: "gamepad: adaptive triggers yes (/dev/hidraw0, Bluetooth)", and the trigger effects
+  played (2026-12-17). How the app gets group 505 (its jail) was not checked.

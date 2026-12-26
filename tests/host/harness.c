@@ -13,6 +13,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -337,6 +338,36 @@ static int batt_pump(int ms, bool streaming, char *last, size_t n) {
         pump(5);
     }
     return shown;
+}
+/* the HID side of a pad on `node`, for its hidraw node: <hid device>/driver names the driver and
+ * <hid device>/hidraw/hidraw0 the node, which HOTARU_HIDRAW_DIR holds as a FIFO the test reads. The HID
+ * device is the one fake_sysfs_supply() uses, so the two can share it */
+static int fake_sysfs_hid(const char *node, const char *driver, const char *hidraw_dir) {
+    char uhid[640], ev[640], path[800], link[800];
+    snprintf(uhid, sizeof(uhid), "%s/../../../devices/virtual/misc/uhid/pad-%s", g_sys_input_dir, node);
+    snprintf(ev, sizeof(ev), "%s/%s", g_sys_input_dir, node);
+    mkpath(ev);
+    snprintf(path, sizeof(path), "%s/input/input%s", uhid, node + 5);
+    mkpath(path);
+    snprintf(path, sizeof(path), "%s/hidraw/hidraw0", uhid);
+    mkpath(path);
+    snprintf(path, sizeof(path), "%s/device", ev);
+    snprintf(link, sizeof(link), "%s/input/input%s", uhid, node + 5);
+    unlink(path);
+    if (symlink(link, path) != 0) printf("fake sysfs: no device link\n");
+    snprintf(path, sizeof(path), "%s/driver", uhid);
+    snprintf(link, sizeof(link), "../../../../bus/hid/drivers/%s", driver);
+    unlink(path);
+    if (symlink(link, path) != 0) printf("fake sysfs: no driver link\n");
+    mkpath(hidraw_dir);
+    snprintf(path, sizeof(path), "%s/hidraw0", hidraw_dir);
+    unlink(path);
+    mkfifo(path, 0600);
+    return open(path, O_RDONLY | O_NONBLOCK); /* the reader first, so the app's write-only open succeeds */
+}
+static ssize_t hidraw_read(int fd, uint8_t *buf, size_t cap) {
+    ssize_t n = read(fd, buf, cap);
+    return n < 0 ? 0 : n;
 }
 static void pad_ev(int type, int code, int value) {
     struct input_event ev;
@@ -1479,6 +1510,83 @@ int main(int argc, char **argv) {
         pad_plug("event12");
         pump(1800);
         expect(input_pad_state() == PAD_ONLINE && !batt_notice_visible(), "... and the pad is back, the pill gone");
+    }
+
+    /* adaptive triggers through the pad's hidraw node: over Bluetooth only on hid-playstation (on webOS 6's
+     * hid-generic a few output reports stop the pad's input), over USB on either; an effect again after
+     * the pad was switched off and on */
+    {
+        char hr_dir[600];
+        snprintf(hr_dir, sizeof(hr_dir), "%s/hidraw-dev", g_config_dir);
+        setenv("HOTARU_HIDRAW_DIR", hr_dir, 1);
+        setenv("SHIM_PAD_NAME", "DualSense Wireless Controller", 1);
+        signal(SIGPIPE, SIG_IGN); /* a write to a FIFO with no reader is how a gone node fails here */
+        uint8_t eff[11] = { 0x21, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, off[11] = { DS_TRIGGER_OFF };
+        uint8_t buf[256];
+        pad_unplug();
+        pump(100);
+
+        int rd = fake_sysfs_hid("event14", "hid-generic", hr_dir);
+        pad_plug("event14");
+        pump(1800);
+        input_triggers(eff, eff);
+        ssize_t n_gen = hidraw_read(rd, buf, sizeof(buf));
+        expect(input_pad_state() == PAD_ONLINE && rd >= 0 && n_gen == 0,
+               "a DualSense over Bluetooth on hid-generic (webOS 6): nothing goes to its hidraw node");
+        input_triggers_off();
+        pad_unplug();
+        pump(100);
+        close(rd);
+
+        rd = fake_sysfs_hid("event14", "playstation", hr_dir);
+        pad_plug("event14");
+        pump(1800);
+        input_triggers(off, eff);
+        ssize_t n_bt = hidraw_read(rd, buf, sizeof(buf));
+        bool bt_ok = n_bt == 78 && buf[0] == 0x31 && buf[13] == 0x21 && buf[24] == DS_TRIGGER_OFF;
+        input_triggers(off, eff);
+        ssize_t n_same = hidraw_read(rd, buf, sizeof(buf));
+        expect(bt_ok && n_same == 0,
+               "on hid-playstation over Bluetooth the effect goes out as one 78-byte 0x31 report, and only once");
+        close(rd); /* the node goes: the off write when the pad leaves fails */
+        pad_unplug();
+        pump(100);
+        rd = fake_sysfs_hid("event14", "playstation", hr_dir);
+        pad_plug("event14");
+        pump(1800);
+        ssize_t n_back = hidraw_read(rd, buf, sizeof(buf));
+        bool back = n_back == 78 && buf[13] == 0x21;
+        input_triggers(off, eff);
+        ssize_t n_again = hidraw_read(rd, buf, sizeof(buf));
+        expect(
+            back && n_again == 0,
+            "a pad switched off and on gets the last effect again when its node opens, without the game resending it");
+        input_triggers_off();
+        ssize_t n_off = hidraw_read(rd, buf, sizeof(buf));
+        expect(n_off == 78 && buf[13] == DS_TRIGGER_OFF && buf[24] == DS_TRIGGER_OFF, "... and off frees both");
+        pad_unplug();
+        pump(100);
+        close(rd);
+
+        setenv("SHIM_PAD_BUS", "3", 1);
+        rd = fake_sysfs_hid("event14", "hid-generic", hr_dir);
+        pad_plug("event14");
+        pump(1800);
+        input_triggers(off, eff);
+        ssize_t n_usb = hidraw_read(rd, buf, sizeof(buf));
+        expect(n_usb == 48 && buf[0] == 0x02 && buf[11] == 0x21,
+               "over USB the driver does not matter: a 48-byte 0x02 report");
+        input_triggers_off();
+        pad_unplug();
+        pump(100);
+        close(rd);
+        unsetenv("SHIM_PAD_BUS");
+        unsetenv("SHIM_PAD_NAME");
+        unsetenv("HOTARU_HIDRAW_DIR");
+        signal(SIGPIPE, SIG_DFL);
+        pad_plug("event12");
+        pump(1800);
+        expect(input_pad_state() == PAD_ONLINE, "... and the DualShock 4 is back");
     }
     pad_unplug();
     pump(100);

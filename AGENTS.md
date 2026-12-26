@@ -27,7 +27,8 @@ src/
   platform/         display.[ch]: SDL window + streaming texture + LVGL display driver;
                     tv.[ch]: the TV's model and webOS version, for the log
   input/            remote + controller -> the LVGL keypad indev: keypad.c, gamepad.c (evdev), scroll.c; haptic.[ch]
-                    a PS5's haptics stream turned into rumble levels
+                    a PS5's haptics stream turned into rumble levels; dstrigger.[ch] a DualSense's adaptive trigger
+                    effects as an output report for its hidraw node
   ui/               ui.[ch] screen assembly and the key sink; home.[ch] + home_settings.c the main menu;
                     stream_menu.[ch] the menu over a running stream; batt_notice.[ch] the low-battery pill
                     over the stream; register.[ch] "Add a console";
