@@ -8,7 +8,6 @@
 #define MIN_TRAVEL 0.12f /* of the full travel, just above the dead zone of most games */
 #define SMOOTH     0.5f  /* one-pole filter at the pad rate (~120 Hz): takes the edge off sensor noise */
 #define TILT_DEAD  4.0f  /* degrees of tilt that hold nothing over: a hand never returns exactly */
-#define TILT_TAU   6.0f  /* seconds: the tilt angle goes back toward 0, so the drift stays small */
 
 float gyro_aim_full_dps(gyro_aim_speed_t speed) {
     switch (speed) {
@@ -71,9 +70,14 @@ bool gyro_aim_apply(gyro_aim_t *st, gyro_aim_mode_t mode, gyro_aim_speed_t speed
     float tx, ty;
     travel(x, y, DEADZONE, gyro_aim_full_dps(speed), &tx, &ty);
     if (style == GYRO_STYLE_TILT && dt > 0.0f && dt < 0.25f) {
-        float back = 1.0f - dt / TILT_TAU;
-        st->ax = (st->ax + x * dt) * back;
-        st->ay = (st->ay + y * dt) * back;
+        /* the angle adds up the rate past the same dead zone, with no decay: a held turn keeps its push,
+         * turning back ends at nothing, and a resting offset under the dead zone adds nothing */
+        float mag = sqrtf(x * x + y * y);
+        if (mag > DEADZONE) {
+            float k = (mag - DEADZONE) / mag;
+            st->ax += x * k * dt;
+            st->ay += y * k * dt;
+        }
         float hx, hy;
         travel(st->ax, st->ay, TILT_DEAD, gyro_aim_full_tilt(speed), &hx, &hy);
         tx += hx;

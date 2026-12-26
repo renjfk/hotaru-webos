@@ -738,6 +738,7 @@ static bool motion_open(const char *pad_path, int pad_fd, const char *pad_name) 
     g_motion_fd = fd;
     g_mdirty = false;
     log_msg("gamepad: motion %s \"%s\" (accel %d/g, gyro %d per degree/s)", path, name, g_mres[0], g_mres[3]);
+    notify_state(); /* the Controller panel says whether gyro aim can work */
     return true;
 }
 
@@ -1644,6 +1645,8 @@ static void ff_upload(uint8_t left, uint8_t right) {
 
 bool gamepad_can_rumble(void) { return g_pad_fd >= 0 && g_can_rumble; }
 bool gamepad_can_touch(void) { return g_pad_fd >= 0 && g_can_touch; }
+
+bool gamepad_can_move(void) { return g_pad_fd >= 0 && g_motion_fd >= 0; }
 
 void gamepad_rumble(uint8_t left, uint8_t right) {
     if (g_pad_fd < 0 || !g_can_rumble) return;

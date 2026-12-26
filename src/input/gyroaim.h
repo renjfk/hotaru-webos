@@ -11,8 +11,12 @@
  * (GTA 6 on aim felt that way), so a part turn gets more travel than its share.
  *
  * In the tilt style the angle turned since aiming began is added as travel too, so a pad held turned keeps
- * the camera moving, as a held stick does. The angle comes from the turn rate, so it drifts a little; it
- * goes back toward 0 with a time constant of some seconds, and L2 mode starts it at 0 on each press.
+ * the camera moving, as a held stick does. The angle adds up the turn rate past the same dead zone, so
+ * turning back to the start ends at nothing and a resting sensor offset below the dead zone adds nothing.
+ * It starts at 0 when aiming starts: on each L2 press in L2 mode, and after the menu, a gap between
+ * streams or a pad change (app.c).
+ *
+ * A game with its own motion support gets both: the motion data and this stick travel.
  */
 #ifndef HOTARU_GYROAIM_H
 #define HOTARU_GYROAIM_H
@@ -31,7 +35,8 @@ typedef enum { GYRO_STYLE_TURN, GYRO_STYLE_TILT, GYRO_STYLE__N } gyro_aim_style_
 
 typedef struct {
     float yaw, pitch; /* rad/s, smoothed */
-    float ax, ay;     /* tilt: degrees turned since aiming began (x right, y up), slowly back to 0 */
+    float ax,
+        ay; /* tilt: degrees turned since aiming began, past the dead zone, in the stick's axes (x right, y down) */
     bool was_on;
 } gyro_aim_t;
 

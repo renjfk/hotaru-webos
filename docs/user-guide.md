@@ -99,7 +99,7 @@ Play**.
 While playing, the controller drives the console. The TV remote's **Back**, or **Share + Options** together on the
 controller (**Create + Options** on a DualSense, **Select + Start** on a DualShock 3, **Capture + Plus** on a Switch
 Pro Controller; the Connecting screen reminds you), opens the menu over the game:
-stream quality, smooth playback, the controller, and **Disconnect**. Back or Circle closes it. Changing the video
+stream quality, smooth playback, the controller, gyro aim, and **Disconnect**. Back or Circle closes it. Changing the video
 settings there restarts the stream when the menu closes. Under the console's name the menu shows the session clock
 and what the stream is actually doing right now (the video rate and the frame rate the console is sending), so you
 can tell a stutter from a setting that is too high. Left/Right move between the cards; L1/R1 change the focused card
@@ -140,6 +140,15 @@ Settings. The TV remote's arrows, OK and Back do the same.
   turned off, also during a game, and hands back when that one is on again.
   A PS5 sends its vibration as DualSense haptics; Hotaru plays them on the controller's rumble motors, so they feel
   coarser than on the console.
+  **Gyro aim** turns the controller's turn into right-stick movement, for games with no motion controls of their
+  own (aiming or looking around): **Off**, **L2** (only while L2 is held, as in most shooters) or **Always**.
+  **Gyro speed** (Low, Mid, High, Max) sets how far you turn for a full stick, and **Gyro style** chooses
+  **Turn** (only the turning moves the stick) or **Tilt** (a controller held turned keeps the stick over, as a held
+  stick does; turning back stops it). It needs a controller that sends motion (a DualSense on webOS 11); the row
+  says so when yours does not. The stream menu's Gyro aim card switches between Off, L2 and Always and keeps
+  the speed set here. A game with motion controls of its own gets both the motion and the stick movement, so turn
+  gyro aim off there. To invert an axis, set `input.gyro_invert` in `hotaru.conf`: 1 inverts left and right, 2 up
+  and down, 3 both.
 - **PSN account**: one row per linked account, with how many consoles each has. Cross on one opens **Refresh
   consoles** (lists that account's consoles again, adding the new ones to Home, and fetches its avatar again) and
   **Sign out**; **Add a PSN account** signs in another one next to it.

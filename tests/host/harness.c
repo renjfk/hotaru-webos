@@ -394,6 +394,13 @@ static void center_of(lv_obj_t *o, int *x, int *y) {
     *x = (o->coords.x1 + o->coords.x2) / 2;
     *y = (o->coords.y1 + o->coords.y2) / 2;
 }
+/* a label with exactly this text anywhere under o, hidden or not */
+static bool has_label_text(lv_obj_t *o, const char *txt) {
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), txt)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++)
+        if (has_label_text(lv_obj_get_child(o, i), txt)) return true;
+    return false;
+}
 static lv_obj_t *find_btn(lv_obj_t *o, const char *txt) {
     if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), txt)) return lv_obj_get_parent(o);
     for (uint32_t i = 0; i < lv_obj_get_child_cnt(o); i++) {
@@ -574,6 +581,10 @@ static void test_persistence(void) {
     c->input.rumble = false;
     c->input.touchpad = false;
     c->session.sleep_on_disconnect = true;
+    c->input.gyro_aim = GYRO_AIM_ALWAYS;
+    c->input.gyro_speed = GYRO_SPEED_MAX;
+    c->input.gyro_style = GYRO_STYLE_TURN;
+    c->input.gyro_invert = GYRO_INVERT_X | GYRO_INVERT_Y;
     config_host_t h = { .nickname = "Round \\ trip\nPS5",
                         .addr = "10.0.0.7",
                         .is_ps5 = true,
@@ -606,6 +617,13 @@ static void test_persistence(void) {
                !strcmp(p->access_token, "access=token") && !strcmp(p->refresh_token, "refresh-token") &&
                !strcmp(config_device_uid(), duid),
            "settings, consoles, PSN account and device UID survive save + load");
+    expect(c->input.gyro_aim == GYRO_AIM_ALWAYS && c->input.gyro_speed == GYRO_SPEED_MAX &&
+               c->input.gyro_style == GYRO_STYLE_TURN && c->input.gyro_invert == (GYRO_INVERT_X | GYRO_INVERT_Y),
+           "the four gyro aim keys survive save + load");
+    c->input.gyro_aim = GYRO_AIM_OFF;
+    c->input.gyro_speed = GYRO_SPEED_MID;
+    c->input.gyro_style = GYRO_STYLE_TILT;
+    c->input.gyro_invert = 0;
 
     /* bad lines, unknown keys and older builds' keys */
     static const char junk[] = "garbage \x01\x02 no equals sign\nstream.bitrate_kbps=lots\nstream.fps=45\n"
@@ -818,6 +836,41 @@ static void test_gyroaim(void) {
     gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 0, 0, 0.008f, &rx, &ry);
     gyro_aim_apply(&st, GYRO_AIM_L2, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 0, 200, 0.008f, &rx, &ry);
     expect(rx == 0, "a new L2 press starts the tilt from where the pad is");
+
+    /* the review's case: turn 25 degrees right in 0.25 s, hold 4 s, turn back in 0.25 s: the push holds
+     * through the hold, and the return ends at nothing (the old decay faded it to 62% and pushed -62% back) */
+    st = (gyro_aim_t){ 0 };
+    for (int i = 0; i < 31; i++) {
+        rx = ry = 0;
+        gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, -100 * dps, 0, 0.008f, &rx,
+                       &ry);
+    }
+    int16_t held0 = 0, held1 = 0;
+    for (int i = 0; i < 500; i++) {
+        rx = ry = 0;
+        gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 0, 0, 0.008f, &rx, &ry);
+        if (i == 10) held0 = rx;
+    }
+    held1 = rx;
+    for (int i = 0; i < 31; i++) {
+        rx = ry = 0;
+        gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 100 * dps, 0, 0.008f, &rx,
+                       &ry);
+    }
+    for (int i = 0; i < 25; i++) {
+        rx = ry = 0;
+        gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MID, GYRO_STYLE_TILT, 0, true, 0, 0, 0, 0.008f, &rx, &ry);
+    }
+    expect(held0 > 20000 && held1 == held0, "a turn held for 4 s keeps its push, it does not fade");
+    expect(rx == 0, "turning back to the start ends at nothing, with no push the other way");
+    /* a resting sensor offset under the dead zone (1 degree/s) for 10 s adds nothing */
+    st = (gyro_aim_t){ 0 };
+    for (int i = 0; i < 1250; i++) {
+        rx = ry = 0;
+        gyro_aim_apply(&st, GYRO_AIM_ALWAYS, GYRO_SPEED_MAX, GYRO_STYLE_TILT, 0, true, 0, 1.0f * dps, 0, 0.008f, &rx,
+                       &ry);
+    }
+    expect(rx == 0 && ry == 0, "a resting offset under the dead zone builds up no tilt");
 }
 
 static void test_tv_identity(void) {
@@ -2858,6 +2911,90 @@ int main(int argc, char **argv) {
                app_conn_state() == CONN_STREAMING,
            "streaming: the pad's keys do not reach the UI");
 
+    /* gyro aim through app_tick(): a DualSense with its Motion Sensors node, turned, moves the right stick the
+     * console gets; the tilt held over the menu does not come back after it */
+    {
+        char mnode[640];
+        snprintf(mnode, sizeof(mnode), "%s/event18", g_input_dir);
+        unlink(mnode);
+        mkfifo(mnode, 0600);
+        int mr = open(mnode, O_RDONLY | O_NONBLOCK), mw = open(mnode, O_WRONLY | O_NONBLOCK);
+        pad_unplug();
+        pump(100);
+        setenv("SHIM_PAD_NAME", "DualSense Wireless Controller", 1);
+        setenv("SHIM_PAD_LAYOUT", "linux", 1);
+        setenv("SHIM_MOTION_NODE", mnode, 1);
+        pad_plug("event13");
+        pump(1800);
+        bool moves = input_pad_moves();
+        input_settings_t *gin = &config_get()->input;
+        gin->gyro_aim = GYRO_AIM_ALWAYS;
+        gin->gyro_speed = GYRO_SPEED_MID;
+        gin->gyro_style = GYRO_STYLE_TILT;
+        /* a report every 8 ms: yaw -100 degree/s (turning right) for 0.25 s, then still */
+        struct input_event rep[2] = { { .type = EV_ABS, .code = ABS_RY }, { .type = EV_SYN, .code = SYN_REPORT } };
+        for (int i = 0; i < 31; i++) {
+            rep[0].value = -100 * 1024;
+            if (write(mw, rep, sizeof(rep)) != (ssize_t)sizeof(rep)) printf("motion write failed\n");
+            pump(8);
+        }
+        for (int i = 0; i < 40; i++) {
+            rep[0].value = 0;
+            if (write(mw, rep, sizeof(rep)) != (ssize_t)sizeof(rep)) printf("motion write failed\n");
+            pump(8);
+        }
+        int16_t turned = session_last_pad()->right_x;
+        ui_overlay_toggle(); /* the menu with the pad turned, then back with it held still */
+        pump(400);
+        ui_overlay_toggle();
+        pump(400);
+        for (int i = 0; i < 40; i++) {
+            rep[0].value = 0;
+            if (write(mw, rep, sizeof(rep)) != (ssize_t)sizeof(rep)) printf("motion write failed\n");
+            pump(8);
+        }
+        int16_t resumed = session_last_pad()->right_x;
+        expect(moves && turned > 20000, "gyro aim: a DualSense turned right moves the right stick the console gets");
+        expect(resumed == 0, "after the menu the aim starts where the pad is: the held tilt does not come back");
+        gin->gyro_aim = GYRO_AIM_OFF;
+        pad_unplug();
+        pump(100);
+        close(mw);
+        close(mr);
+        unlink(mnode);
+        unsetenv("SHIM_MOTION_NODE");
+        unsetenv("SHIM_PAD_LAYOUT");
+        unsetenv("SHIM_PAD_NAME");
+        pad_plug("event9");
+        pump(1800);
+        expect(input_pad_state() == PAD_ONLINE && !input_pad_moves(),
+               "... and the DualShock 4, with no motion, is back");
+    }
+
+    /* Settings > Controller: the three gyro rows write their fields, and the aim row says when the pad sends no
+     * motion (the DualShock 4 here) */
+    {
+        input_settings_t *gin = &config_get()->input;
+        gin->gyro_aim = GYRO_AIM_OFF;
+        gin->gyro_speed = GYRO_SPEED_MID;
+        gin->gyro_style = GYRO_STYLE_TILT;
+        int row = 2; /* Gyro aim, Gyro speed, Gyro style are rows 2..4 */
+        home_settings_key(SET_PAD, &row, LV_KEY_RIGHT);
+        row = 3;
+        home_settings_key(SET_PAD, &row, LV_KEY_RIGHT);
+        row = 4;
+        home_settings_key(SET_PAD, &row, LV_KEY_LEFT);
+        expect(gin->gyro_aim == GYRO_AIM_L2 && gin->gyro_speed == GYRO_SPEED_HIGH && gin->gyro_style == GYRO_STYLE_TURN,
+               "the Gyro aim, Gyro speed and Gyro style rows write their settings");
+        home_settings_refresh();
+        expect(has_label_text(lv_scr_act(), "This controller sends no motion on this TV"),
+               "with a pad that sends no motion, the Gyro aim row says so");
+        gin->gyro_aim = GYRO_AIM_OFF;
+        gin->gyro_speed = GYRO_SPEED_MID;
+        gin->gyro_style = GYRO_STYLE_TILT;
+        home_settings_refresh();
+    }
+
     input_rumble(200, 100); /* forwarded to the pad; a no-op on the host, must not crash */
     pump(40);
     input_rumble(0, 0);
@@ -3070,19 +3207,38 @@ int main(int argc, char **argv) {
     ui_overlay_toggle();
     pump(600);
     for (int i = 0; i < 4; i++) key(SDLK_RIGHT);
-    /* Gyro aim (#34): L1/R1 step through Off, L2 Low..Max, Always Low..Max */
+    /* Gyro aim (#34): L1/R1 step through Off, L2 and Always; the speed is the saved one and stays */
+    config_get()->input.gyro_speed = GYRO_SPEED_HIGH;
     expect(stream_menu_focus() == 4 && strstr(stream_menu_card_value(4), "Off") && config_get()->input.gyro_aim == 0,
            "the Gyro aim card starts at Off");
     pad_btn(0x135); /* R1 */
     pump(150);
-    expect(config_get()->input.gyro_aim == 1 && config_get()->input.gyro_speed == 0 &&
-               strstr(stream_menu_card_value(4), "L2") && strstr(stream_menu_card_value(4), "Low"),
-           "R1 on Gyro aim turns it on while L2, at Low");
+    bool gy_l2 = config_get()->input.gyro_aim == GYRO_AIM_L2 && strstr(stream_menu_card_value(4), "L2") &&
+                 strstr(stream_menu_card_value(4), "High");
+    pad_btn(0x135); /* R1 */
+    pump(150);
+    bool gy_always = config_get()->input.gyro_aim == GYRO_AIM_ALWAYS && strstr(stream_menu_card_value(4), "Always");
+    expect(gy_l2 && gy_always && config_get()->input.gyro_speed == GYRO_SPEED_HIGH,
+           "R1 on Gyro aim turns it on while L2, then always, at the saved speed");
+    pad_btn(0x134); /* L1 */
+    pump(150);
     pad_btn(0x134); /* L1: back to Off */
     pump(150);
-    expect(config_get()->input.gyro_aim == 0 && strstr(stream_menu_card_value(4), "Off"),
-           "L1 turns gyro aim off again");
-    config_get()->input.gyro_speed = 1;
+    expect(config_get()->input.gyro_aim == 0 && strstr(stream_menu_card_value(4), "Off") &&
+               config_get()->input.gyro_speed == GYRO_SPEED_HIGH,
+           "L1 turns gyro aim off again, and the saved speed is still High");
+    config_get()->input.gyro_speed = GYRO_SPEED_MID;
+    /* the six cards stay inside the title-safe area (96 px each side), where the header starts */
+    bool cards_in = true;
+    for (int i = 0; i < 6; i++) {
+        lv_area_t a;
+        lv_obj_get_coords(stream_menu_card(i), &a);
+        if (a.x1 < 96 || a.x2 > LV_HOR_RES - 96 - 1) {
+            printf("  card %d spans %d..%d\n", i, a.x1, a.x2);
+            cards_in = false;
+        }
+    }
+    expect(cards_in, "the stream menu's cards stay inside the title-safe margin");
     key(SDLK_RIGHT);
     expect(stream_menu_focus() == 5 && !config_get()->session.sleep_on_disconnect,
            "Disconnect is focused with the saved action");

@@ -1180,6 +1180,15 @@ static void session_ev(const session_event_t *ev) {
     }
 }
 
+/* gyro aim's state across the forwards: its smoothing and, in the tilt style, the angle turned */
+static gyro_aim_t g_aim;
+static Uint32 g_aim_at;
+
+static void aim_reset(void) {
+    g_aim = (gyro_aim_t){ 0 };
+    g_aim_at = 0;
+}
+
 void app_tick(void) {
     log_pump();
     disc_poll();
@@ -1199,7 +1208,10 @@ void app_tick(void) {
         session_pad_t idle = { 0 }; /* the menu opened: nothing stays held on the console */
         session_set_pad(&idle);
     }
-    if (!fwd) g_pad_live = false;
+    if (!fwd) {
+        g_pad_live = false;
+        aim_reset(); /* the menu or no stream: a resumed stream starts its aim where the pad is */
+    }
     g_pad_fwd = fwd;
     if (fwd) {
         Uint32 now = SDL_GetTicks();
@@ -1235,11 +1247,9 @@ void app_tick(void) {
                 sp.accel_z = ip.accel_z;
                 /* gyro aim (#34): the pad's turn rate moves the right stick, for games without motion */
                 const input_settings_t *in = &config_get()->input;
-                static gyro_aim_t aim;
-                static Uint32 aim_at;
-                float dt = aim_at ? (float)(now - aim_at) / 1000.0f : 0.0f;
-                aim_at = now;
-                bool aiming = gyro_aim_apply(&aim, (gyro_aim_mode_t)in->gyro_aim, (gyro_aim_speed_t)in->gyro_speed,
+                float dt = g_aim_at ? (float)(now - g_aim_at) / 1000.0f : 0.0f;
+                g_aim_at = now;
+                bool aiming = gyro_aim_apply(&g_aim, (gyro_aim_mode_t)in->gyro_aim, (gyro_aim_speed_t)in->gyro_speed,
                                              (gyro_aim_style_t)in->gyro_style, in->gyro_invert, ip.motion, ip.gyro_x,
                                              ip.gyro_y, ip.l2, dt, &sp.right_x, &sp.right_y);
                 static bool aim_logged;
@@ -1257,6 +1267,7 @@ void app_tick(void) {
                 session_pad_t idle = { 0 };
                 session_set_pad(&idle);
                 g_pad_live = false;
+                aim_reset(); /* the next pad starts its aim where it is */
             }
         }
     }

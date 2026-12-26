@@ -7,26 +7,30 @@
 #include "../app.h"
 #include "../chiaki/session.h"
 #include "../config/config.h"
+#include "../input/gyroaim.h"
 #include "../input/input.h"
 #include "art.h"
 #include "controls.h"
 #include "motion.h"
 #include "ui.h"
 
-#define SHEET_H   404
-#define CARD_W    290
-#define CARD_H    180
-#define CARD_GAP  20
-#define MARGIN_X  96
-#define PAD_ART_H 40
-#define BATT_W    64 /* the Controller card's battery gauge, top right of the pad art */
-#define BATT_H    10
+#define SHEET_H      404
+#define SHEET_BORDER 2
+#define CARD_W       268 /* six cards, 24 apart, fill the title-safe width from MARGIN_X exactly (1728) */
+#define CARD_H       180
+#define CARD_GAP     24
+#define MARGIN_X     96
+#define PAD_ART_H    40
+#define BATT_W       64 /* the Controller card's battery gauge, top right of the pad art */
+#define BATT_H       10
 
 enum { C_RESUME, C_QUALITY, C_SMOOTH, C_PAD, C_GYRO, C_DISCONNECT, C__N };
 
 static const int g_smooth_ms[] = { 0, 100, 150, 200 };
 static const char *const g_gyro_speed_names[] = { "Low", "Mid", "High", "Max" };
-#define GYRO_STEPS 9 /* Off, then L2 and Always each with four speeds */
+/* the card steps the mode only (Off, L2, Always); the speed is the Settings choice and is shown, never
+ * changed, here */
+#define GYRO_STEPS GYRO_AIM__N
 
 static struct {
     lv_obj_t *sheet, *art_box, *name, *time, *chips, *chip[4], *cards[C__N], *vals[C__N], *note, *pad_art;
@@ -54,11 +58,7 @@ static int smooth_index(void) {
 }
 
 /* the Gyro aim card steps through one list: Off, L2 Low..Max, Always Low..Max */
-static int gyro_index(void) {
-    const input_settings_t *in = &config_get()->input;
-    if (in->gyro_aim <= 0) return 0;
-    return (LV_CLAMP(1, in->gyro_aim, 2) - 1) * 4 + LV_CLAMP(0, in->gyro_speed, 3) + 1;
-}
+static int gyro_index(void) { return LV_CLAMP(0, config_get()->input.gyro_aim, GYRO_STEPS - 1); }
 
 static const char *card_value(int i) {
     static char buf[80];
@@ -87,8 +87,8 @@ static const char *card_value(int i) {
             int gi = gyro_index();
             if (!gi) snprintf(v, sizeof(v), "Off");
             else
-                snprintf(v, sizeof(v), "%s" BULLET "%s", c->input.gyro_aim == 1 ? "L2" : "Always",
-                         g_gyro_speed_names[(gi - 1) % 4]);
+                snprintf(v, sizeof(v), "%s" BULLET "%s", gi == GYRO_AIM_L2 ? "L2" : "Always",
+                         g_gyro_speed_names[LV_CLAMP(0, c->input.gyro_speed, GYRO_SPEED__N - 1)]);
             left = gi > 0;
             right = gi < GYRO_STEPS - 1;
             break;
@@ -264,10 +264,8 @@ static void adjust(int dir) {
             motion_from(g.cards[g.focus], MO_TX, dir * 14, 0, 380, 0, motion_shake);
             return;
         }
-        input_settings_t *in = &config_get()->input;
-        in->gyro_aim = gi ? (gi - 1) / 4 + 1 : 0;
-        if (gi) in->gyro_speed = (gi - 1) % 4;
-        motion_roll_text(g.note, "Gyro aim applies right away; its style is in Settings", 1);
+        config_get()->input.gyro_aim = gi; /* the saved speed stays as it is */
+        motion_roll_text(g.note, "Gyro aim applies right away; its speed and style are in Settings", 1);
     } else if (g.focus == C_DISCONNECT) {
         bool sleep = dir > 0;
         session_settings_t *sess = &config_get()->session;
@@ -344,7 +342,7 @@ void stream_menu_create(lv_obj_t *parent) {
     g.sheet = ctl_rect(parent, LV_PCT(100), SHEET_H + 60, 44, COL_SHEET, 222);
     lv_obj_align(g.sheet, LV_ALIGN_BOTTOM_MID, 0, 60); /* its lower corners off-screen */
     lv_obj_add_flag(g.sheet, LV_OBJ_FLAG_FLOATING);
-    lv_obj_set_style_border_width(g.sheet, 2, 0);
+    lv_obj_set_style_border_width(g.sheet, SHEET_BORDER, 0);
     lv_obj_set_style_border_side(g.sheet, LV_BORDER_SIDE_TOP, 0);
     lv_obj_set_style_border_color(g.sheet, lv_color_white(), 0);
     lv_obj_set_style_border_opa(g.sheet, LV_OPA_10, 0);
@@ -366,7 +364,9 @@ void stream_menu_create(lv_obj_t *parent) {
                                               "Controller", "Gyro aim",       "Disconnect" };
     static const char *const syms[C__N] = { LV_SYMBOL_PLAY, LV_SYMBOL_VIDEO, LV_SYMBOL_LOOP, "",
                                             LV_SYMBOL_GPS,  LV_SYMBOL_POWER };
-    lv_coord_t x0 = (LV_HOR_RES - (C__N * CARD_W + (C__N - 1) * CARD_GAP)) / 2;
+    /* centred on the screen, from MARGIN_X to the other margin; the sheet's content starts after its
+     * 2 px border, so its own x is that much less */
+    lv_coord_t x0 = (LV_HOR_RES - (C__N * CARD_W + (C__N - 1) * CARD_GAP)) / 2 - SHEET_BORDER;
     for (int i = 0; i < C__N; i++) {
         lv_obj_t *c = g.cards[i] = ctl_rect(g.sheet, CARD_W, CARD_H, 30, COL_FROST, LV_OPA_10);
         lv_obj_set_pos(c, x0 + i * (CARD_W + CARD_GAP), 124);
@@ -396,7 +396,7 @@ void stream_menu_create(lv_obj_t *parent) {
         }
         lv_obj_t *t = lv_label_create(c);
         lv_label_set_text(t, titles[i]);
-        lv_obj_set_style_text_font(t, FONT_HEADING, 0);
+        lv_obj_set_style_text_font(t, FONT_BODY, 0); /* "Smooth playback" fits a 268 px card at this size */
         lv_obj_set_pos(t, 28, 92);
         g.vals[i] = lv_label_create(c);
         lv_obj_set_style_text_font(g.vals[i], FONT_CAPTION, 0);

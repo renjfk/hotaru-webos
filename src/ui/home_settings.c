@@ -587,6 +587,9 @@ static void refresh_pad(void) {
     lv_label_set_text(g.rows[SET_PAD][1].caption, on && !input_pad_touches()
                                                       ? "Its touches do not reach the console on this TV"
                                                       : "Send touches to the console");
+    lv_label_set_text(g.rows[SET_PAD][PAD_GYRO].caption, on && !input_pad_moves()
+                                                             ? "This controller sends no motion on this TV"
+                                                             : "Turn the controller to move the right stick");
 }
 
 static void refresh_account(void) {

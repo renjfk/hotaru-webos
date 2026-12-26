@@ -109,6 +109,8 @@ bool input_pad_rumbles(void); /* the attached controller can rumble on this TV (
 /* its touchpad reports touches, not only the click (a DualSense on webOS 6: the click; on webOS 11:
  * neither reaches the pad node) */
 bool input_pad_touches(void);
+/* the attached controller sends motion data (a DualSense on webOS 11): gyro aim needs it */
+bool input_pad_moves(void);
 
 /* While a session streams the pad drives the console, not the UI: its keys and scrolling
  * stop and the raw state is read with input_pad_get(). Set by ui.c on a

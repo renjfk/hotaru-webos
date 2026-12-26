@@ -86,6 +86,7 @@ void input_triggers_power(trig_power_t power) { gamepad_triggers_power(power); }
 void input_triggers_off(void) { gamepad_triggers_off(); }
 bool input_pad_rumbles(void) { return gamepad_can_rumble(); }
 bool input_pad_touches(void) { return gamepad_can_touch(); }
+bool input_pad_moves(void) { return gamepad_can_move(); }
 
 #ifdef HOTARU_SIM
 void input_sim_wheel(float wheel_y) { scroll_tick(0.0f, wheel_y, 0.06f); }

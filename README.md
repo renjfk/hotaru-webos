@@ -69,7 +69,7 @@ The name is Japanese: hotaru (蛍) is a firefly, a small light glowing in anothe
 - **Adding a console** - a full-screen setup: the PIN on a big number pad (or the remote's number keys), the
   address filled in when the console is found on the network, PSN sign-in with a QR code for your phone
 - **The DualShock 4 is forwarded** - buttons, sticks, triggers, touchpad and rumble; Share + Options opens the
-  menu over the game (stream quality, smoothing, controller, disconnect). A DualShock 3 forwards its buttons,
+  menu over the game (stream quality, smoothing, controller, gyro aim, disconnect). A DualShock 3 forwards its buttons,
   sticks, D-pad and analog triggers the same way (Select + Start for the menu); it has no touchpad and, on a TV
   whose kernel leaves hid-sony's force feedback out, no rumble. A DualSense on webOS 11 also sends its touches and
   its motion sensors (gyro aiming and motion controls)

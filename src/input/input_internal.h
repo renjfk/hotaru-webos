@@ -40,5 +40,6 @@ bool gamepad_can_touch(void);                     /* the node reports touchpad t
 void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]);
 void gamepad_triggers_off(void);                 /* free both triggers if an effect is set */
 void gamepad_triggers_power(trig_power_t power); /* the console's trigger effect intensity */
+bool gamepad_can_move(void); /* a motion node of its own is open (webOS 11's "<name> Motion Sensors") */
 
 #endif
