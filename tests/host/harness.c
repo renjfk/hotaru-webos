@@ -596,6 +596,10 @@ static void test_persistence(void) {
     config_load();
 }
 
+static void seek_drop_table(FILE *table) {
+    if (fseek(table, 0, SEEK_SET) != 0) expect(false, "seek to the start of the UDP drop table");
+}
+
 static void test_socket_drops(void) {
     /* No traffic: the socket supplies the real fd and inode, the table is a fixture. */
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -615,28 +619,28 @@ static void test_socket_drops(void) {
         const char *row = "1: 0100007F:2345 00000000:0000 07 0:0 00:0 0 1000 0 ";
         unsigned long long id = stream.inode;
         fprintf(table, "%s%llu 2 0000 74\n", row, id + 1);
-        rewind(table);
+        seek_drop_table(table);
         expect(session_socket_drops(stream, table) == -1, "another socket on the same port is ignored");
         fprintf(table, "%s%llu 2 0000 0\n", row, id);
-        rewind(table);
+        seek_drop_table(table);
         expect(session_socket_drops(stream, table) == 0, "a real zero after the other socket is counted");
         const char *suffix[] = { "", " -1", " 12x", " 4294967296", " 7 11" };
         for (size_t i = 0; i < sizeof(suffix) / sizeof(suffix[0]); ++i) {
-            rewind(table);
+            seek_drop_table(table);
             fprintf(table, "%s%llu 2 0000%s\n", row, id, suffix[i]);
-            rewind(table);
+            seek_drop_table(table);
             expect(session_socket_drops(stream, table) == -1, "reject missing, malformed or oversized drop counters");
         }
-        rewind(table);
+        seek_drop_table(table);
         fprintf(table, "%s%llu 2 0000 4294967295\n", row, id);
-        rewind(table);
+        seek_drop_table(table);
         expect(session_socket_drops(stream, table) == UINT32_MAX, "preserve unsigned 32-bit socket drops");
         close(fd);
-        rewind(table);
+        seek_drop_table(table);
         expect(session_socket_drops(stream, table) == -1, "a stale socket row after close is ignored");
         int next = socket(AF_INET, SOCK_DGRAM, 0);
         bool reused = next >= 0 && (next == fd || dup2(next, fd) == fd);
-        rewind(table);
+        seek_drop_table(table);
         expect(reused && session_socket_drops(stream, table) == -1, "a reused fd cannot revive the old counter");
         if (next >= 0 && next != fd) close(next);
         if (reused) close(fd);
