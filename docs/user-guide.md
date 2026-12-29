@@ -67,9 +67,9 @@ account, so two players on one console get a tile each.
 2. The account to pair it with: with none stored the app asks for your PSN account ID, which pairing needs, and
    you sign in with your phone (below) or type it. With two or more accounts stored, choose one on the account
    step, or add another.
-3. The address: when the app finds the console on the network it is filled in already; otherwise the start of it
-   is (most homes are one network) and you type the rest. The console shows it under Settings > Network > Connection
-   Status.
+3. Check the address. Hotaru suggests an unpaired console first. If it finds just one console of the chosen kind
+   and another account already paired it, Hotaru can fill in its current address for you too. You can edit the
+   address before choosing **Next**. The console shows it under Settings > Network > Connection Status.
 4. On the console, open Settings > System > Remote Play > **Link Device** and type the 8-digit PIN it shows, with
    the number pad or the remote's number keys. The PIN is valid for 5 minutes.
 

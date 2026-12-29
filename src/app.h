@@ -167,5 +167,8 @@ typedef struct {
 } app_found_t;
 int app_found_count(void);
 const app_found_t *app_found(int index);
+/* Suggest a newly found console first. A sole console already paired for another
+ * account can also be offered. An empty result has a NULL address. */
+app_found_t app_pairing_suggestion(bool ps5, int account);
 
 #endif

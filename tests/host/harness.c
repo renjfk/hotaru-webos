@@ -1015,6 +1015,52 @@ static void test_update_versions(void) {
            "a tag that is no version is never newer");
 }
 
+/* One PS5 heard on the network, already paired for the first of two accounts. */
+static void test_pair_another_account(void) {
+    while (config_psn_count()) config_psn_remove(0);
+    config_host_t host = { .is_ps5 = true,
+                           .server_mac = { 0x02, 0, 0, 0, 0x02, 0x40 },
+                           .psn_account_id = { 1 },
+                           .nickname = "Den PS5",
+                           .addr = "192.168.1.33" };
+    config_psn_add_id(host.psn_account_id);
+    config_psn_add_id((const uint8_t[8]){ 2 });
+    config_host_add(&host);
+    app_init(ui_app_changed);
+    pump(800);
+    ui_register_open();
+    pump(400);
+    key(SDLK_RETURN);
+    key(SDLK_RETURN);
+    key(SDLK_RIGHT);
+    key(SDLK_RETURN);
+    expect(ui_register_step() == REG_ADDR && ui_register_focus() == 1 && !strcmp(ui_register_text(), "192.168.1.240"),
+           "pairing for another account offers the console's current address, with Next focused");
+    key(SDLK_ESCAPE);
+    key(SDLK_LEFT);
+    key(SDLK_RETURN);
+    expect(ui_register_step() == REG_ADDR && ui_register_focus() == 0 && strcmp(ui_register_text(), "192.168.1.240"),
+           "going back and choosing the paired account clears the suggestion");
+    key(SDLK_ESCAPE);
+    key(SDLK_RIGHT);
+    key(SDLK_RETURN);
+    key(SDLK_BACKSPACE);
+    key(SDLK_ESCAPE);
+    key(SDLK_RETURN);
+    expect(!strcmp(ui_register_text(), "192.168.1.24"), "returning to the address keeps manual edits");
+    ui_register_close();
+    pump(300);
+
+    expect(!app_pairing_suggestion(false, 1).addr, "a PS5 is never suggested when pairing a PS4");
+    host.server_mac[5]++;
+    snprintf(host.addr, sizeof(host.addr), "192.168.1.44");
+    config_host_add(&host);
+    app_init(ui_app_changed);
+    pump(800);
+    expect(app_host_count() == 2 && !app_pairing_suggestion(true, 1).addr,
+           "two paired PS5s on the network leave the address for the player to choose");
+}
+
 int main(int argc, char **argv) {
     bool v1_settings = argc > 1 && !strcmp(argv[1], "v1-settings");
     log_init("/dev/stdout");
@@ -2934,6 +2980,8 @@ int main(int argc, char **argv) {
     update_fake("v0.0.1");
     pump(100);
     expect(!app_update_version()[0], "an older release is no update");
+
+    test_pair_another_account();
 
     printf("== %d failure(s)\n", g_fail);
     return g_fail ? 1 : 0;

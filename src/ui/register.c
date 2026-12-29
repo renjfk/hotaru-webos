@@ -64,6 +64,7 @@ static struct {
     char addr_hint[200]; /* the address step's text when nothing was found */
     char oct[4][4];
     int oct_i;
+    bool addr_edited;
     ctl_numpad_t np_addr;
     /* PIN */
     ctl_digits_t pin;
@@ -406,6 +407,8 @@ static void addr_show(void) {
 }
 
 static void addr_type(char c) {
+    if (!R.addr_edited) lv_label_set_text(R.addr_text, R.addr_hint);
+    R.addr_edited = true;
     char *o = R.oct[R.oct_i];
     size_t n = strlen(o);
     R.focus = 0; /* editing: back on the pad, Next again once it is complete */
@@ -426,42 +429,29 @@ static void addr_type(char c) {
     }
 }
 
-/* a console of the chosen kind that discovery hears and that is not paired: its whole address
- * is filled in and Next takes the focus. Only while the last octet is still empty, so going back
- * to the step keeps what was typed. */
-static void addr_found(void) {
-    if (R.oct[3][0]) return;
-    for (int i = 0; i < app_found_count(); i++) {
-        const app_found_t *f = app_found(i);
-        int a, b, c, d;
-        if (f->ps5 != R.ps5 || sscanf(f->addr, "%d.%d.%d.%d", &a, &b, &c, &d) != 4) continue;
-        snprintf(R.oct[0], 4, "%d", a & 255);
-        snprintf(R.oct[1], 4, "%d", b & 255);
-        snprintf(R.oct[2], 4, "%d", c & 255);
-        snprintf(R.oct[3], 4, "%d", d & 255);
-        R.oct_i = 3;
-        R.focus = 1;
-        lv_label_set_text_fmt(R.addr_text,
-                              "Found %s on this network, so its address is filled in. Another console? "
-                              "Type its address: Settings > Network > Connection status.",
-                              f->name);
-        return;
-    }
-    lv_label_set_text(R.addr_text, R.addr_hint);
-}
-
-/* the address starts on this TV's own network: most homes are one /24 */
+/* Reconsider an automatic suggestion after a change of account or console kind.
+ * Going back to the step always keeps what the player typed. */
 static void addr_prefill(void) {
+    if (R.addr_edited) return;
     char ifname[16], ip[64];
     memset(R.oct, 0, sizeof(R.oct));
     R.oct_i = 0;
-    if (!app_local_ip(ifname, sizeof(ifname), ip, sizeof(ip))) return;
+    app_found_t f = app_pairing_suggestion(R.ps5, R.account);
+    lv_label_set_text(R.addr_text, R.addr_hint);
+    if (!f.addr && !app_local_ip(ifname, sizeof(ifname), ip, sizeof(ip))) return;
     int a, b, c, d;
-    if (sscanf(ip, "%d.%d.%d.%d", &a, &b, &c, &d) != 4) return;
+    if (sscanf(f.addr ? f.addr : ip, "%d.%d.%d.%d", &a, &b, &c, &d) != 4) return;
     snprintf(R.oct[0], 4, "%d", a & 255);
     snprintf(R.oct[1], 4, "%d", b & 255);
     snprintf(R.oct[2], 4, "%d", c & 255);
     R.oct_i = 3;
+    if (!f.addr) return;
+    snprintf(R.oct[3], 4, "%d", d & 255);
+    R.focus = 1;
+    lv_label_set_text_fmt(R.addr_text,
+                          "Found %s on this network, so its address is filled in. Another console? "
+                          "Type its address: Settings > Network > Connection status.",
+                          f.name);
 }
 
 static void build_addr(void) {
@@ -840,7 +830,7 @@ static void enter(reg_step_t s) {
         case REG_ADDR:
             R.focus = 0;
             ctl_numpad_select(&R.np_addr, 10); /* on 0: the address goes on with digits */
-            addr_found();
+            addr_prefill();
             break;
         case REG_PIN:
             R.focus = 0;
@@ -1218,7 +1208,6 @@ static void register_open_at(reg_step_t at) {
         R.method = BY_PSN;
         R.direct_psn = true;
     }
-    addr_prefill();
     R.root = ctl_obj(lv_layer_top());
     lv_obj_set_size(R.root, LV_PCT(100), LV_PCT(100));
     R.bg = ctl_rect(R.root, LV_PCT(100), LV_PCT(100), 0, COL_TINT_LAN, LV_OPA_COVER);

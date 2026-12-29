@@ -346,6 +346,30 @@ const app_found_t *app_found(int index) {
     return index >= 0 && index < g_disc.unpaired_n ? &g_disc.unpaired[index] : NULL;
 }
 
+app_found_t app_pairing_suggestion(bool ps5, int account) {
+    for (int i = 0; i < g_disc.unpaired_n; i++)
+        if (g_disc.unpaired[i].ps5 == ps5) return g_disc.unpaired[i];
+
+    /* A second player can pair the same console. Only suggest one we can
+     * identify on the network right now, without guessing between consoles. */
+    const session_found_t *found = NULL;
+    for (int i = 0; i < g_disc.n; i++) {
+        if (g_disc.list[i].ps5 != ps5) continue;
+        if (found) return (app_found_t){ 0 };
+        found = &g_disc.list[i];
+    }
+    if (!found || !config_psn_at(account)) return (app_found_t){ 0 };
+    bool known = false;
+    for (int i = 0; i < config_host_count(); i++) {
+        const config_host_t *h = config_host(i);
+        if (!has_lan(h) || h->is_ps5 != ps5 || !mac_is(h->server_mac, found->host_id)) continue;
+        if (config_psn_find(h->psn_account_id) == account) return (app_found_t){ 0 };
+        known = true;
+    }
+    if (!known) return (app_found_t){ 0 };
+    return (app_found_t){ found->name[0] ? found->name : found->addr, found->addr, ps5, found->ready };
+}
+
 /* the entry a host connects with over a route, as session_start() must see it: a PSN route on an
  * entry that also has an address loses the address, so the session goes over PSN. A route the
  * host lacks falls back to the one it has. */
