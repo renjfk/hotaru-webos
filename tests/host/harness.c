@@ -1039,7 +1039,8 @@ static void test_pair_another_account(void) {
     key(SDLK_ESCAPE);
     key(SDLK_LEFT);
     key(SDLK_RETURN);
-    expect(ui_register_step() == REG_ADDR && ui_register_focus() == 0 && strcmp(ui_register_text(), "192.168.1.240"),
+    expect(ui_register_step() == REG_ADDR && ui_register_focus() == 0 &&
+               strcmp(ui_register_text(), "192.168.1.240") != 0,
            "going back and choosing the paired account clears the suggestion");
     key(SDLK_ESCAPE);
     key(SDLK_RIGHT);
