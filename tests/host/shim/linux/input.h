@@ -41,7 +41,7 @@ struct input_id { uint16_t bustype, vendor, product, version; };
 #define ABS_MT_SLOT        0x2f
 #define EVIOCGUNIQ(len)    0x2100
 #define EVIOCGBIT(ev, len) (0x1000 + (ev))
-#define EVIOCGNAME(len)    0x2000
+#define EVIOCGNAME(len)    (0x2000UL | ((unsigned long)(len) << 16))
 #define EVIOCGRAB          0x3000
 #define EVIOCGABS(abs)     (0x4000 + (abs))
 #define EVIOCGKEY(len)     0x6100
@@ -138,8 +138,17 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         else memcpy(arg, uniq, sizeof(uniq));
         return 0;
     }
+    const char *name = name_env ? name_env : "Wireless Controller";
+    if ((req & 0xffff) == EVIOCGNAME(0)) {
+        /* evdev copies at most the requested bytes, including the terminator only if it fits. */
+        const char *suffix = motion ? " Motion Sensors" : touch ? " Touchpad" : "";
+        size_t len = req >> 16, base = strlen(name), tail = strlen(suffix) + 1;
+        if (len > base + tail) len = base + tail;
+        if (len) memcpy(arg, name, len < base ? len : base);
+        if (len > base) memcpy((char *)arg + base, suffix, len - base);
+        return (int)len;
+    }
     if (motion) {
-        const char *pad_name = getenv("SHIM_PAD_NAME") ? getenv("SHIM_PAD_NAME") : "Wireless Controller";
         if (req == 0x1000 + EV_KEY) {
             memset(arg, 0, (KEY_CNT + 7) / 8);
             return 0;
@@ -147,10 +156,6 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         if (req == 0x1000 + EV_ABS) {
             memset(arg, 0, (ABS_CNT + 7) / 8);
             ((unsigned char *)arg)[0] |= 0x3f; /* ABS_X..ABS_RZ */
-            return 0;
-        }
-        if (req == 0x2000) {
-            snprintf(arg, 160, "%s Motion Sensors", pad_name);
             return 0;
         }
         if (req >= 0x4000 && req < 0x4040) {
@@ -165,7 +170,6 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
         return -1;
     }
     if (touch) {
-        const char *pad_name = getenv("SHIM_PAD_NAME") ? getenv("SHIM_PAD_NAME") : "Wireless Controller";
         if (req == 0x1000 + EV_KEY) {
             memset(arg, 0, (KEY_CNT + 7) / 8);
             ((unsigned char *)arg)[BTN_LEFT / 8] |= 1 << (BTN_LEFT % 8);
@@ -176,10 +180,6 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
             ((unsigned char *)arg)[0] |= 3;
             ((unsigned char *)arg)[ABS_MT_POSITION_X / 8] |= 1 << (ABS_MT_POSITION_X % 8);
             ((unsigned char *)arg)[ABS_MT_POSITION_Y / 8] |= 1 << (ABS_MT_POSITION_Y % 8);
-            return 0;
-        }
-        if (req == 0x2000) {
-            snprintf(arg, 160, "%s Touchpad", pad_name);
             return 0;
         }
         if (req >= 0x4000 && req < 0x4040) {
@@ -210,7 +210,6 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
     }
     /* SHIM_PAD_NAME picks the controller; a DualSense on webOS 6 has no touches and no rumble, while
      * SHIM_PAD_LAYOUT=linux gives it webOS 11's hid-playstation rumble */
-    const char *name = name_env ? name_env : "Wireless Controller";
     bool dualsense = strstr(name, "DualSense") != NULL, ds3 = layout && !strcmp(layout, "ds3");
     if (req == 0x1000 + EV_ABS) {
         memset(arg, 0, (ABS_CNT + 7) / 8);
@@ -258,10 +257,6 @@ static int shim_ioctl(int fd, unsigned long req, ...) {
             return -1;
         }
 #endif
-        return 0;
-    }
-    if (req == 0x2000) {
-        strcpy(arg, name);
         return 0;
     }
     if (req >= 0x4000 && req < 0x4040) {

@@ -290,6 +290,19 @@ static void pad_unplug(void) {
     unlink(g_node);
 }
 
+static bool pad_name_fits(int fd, const char *expected) {
+    char buf[200];
+    size_t size = strlen(expected) + 1;
+    if (size >= sizeof(buf)) return false;
+    for (size_t len = 0; len <= size + 1; len++) {
+        memset(buf, '?', sizeof(buf));
+        size_t copied = len < size ? len : size;
+        int n = ioctl(fd, EVIOCGNAME(len), buf);
+        if (buf[copied] != '?' || n != (int)copied || memcmp(buf, expected, copied) != 0) return false;
+    }
+    return true;
+}
+
 /* What the TV shows for a DualShock 4 on `node`: /sys/class/input/eventN/device is inputN,
  * which sits in the HID device's input/ directory, and hid-sony's power_supply hangs off that
  * HID device. A node with no tree here (event13, the DualSense) reports no battery. */
@@ -1384,6 +1397,7 @@ int main(int argc, char **argv) {
     setenv("SHIM_PAD_LAYOUT", "linux", 1);
     pad_plug("event13");
     pump(1800);
+    expect(pad_name_fits(g_pad_r, "DualSense Wireless Controller"), "EVIOCGNAME respects the pad name buffer");
     input_set_streaming(true); /* the presses below stay out of Home */
     expect(input_pad_rumbles() && !input_pad_touches(),
            "standard layout: rumble reaches the app, the touchpad is not on the pad's own node");
@@ -1447,6 +1461,7 @@ int main(int argc, char **argv) {
     mkfifo(touch_node, 0600);
     int touch_r = open(touch_node, O_RDONLY | O_NONBLOCK), touch_w = open(touch_node, O_WRONLY | O_NONBLOCK);
     setenv("SHIM_TOUCH_NODE", touch_node, 1);
+    expect(pad_name_fits(touch_r, "DualSense Wireless Controller Touchpad"), "EVIOCGNAME bounds the touchpad name");
     pad_plug("event13");
     pump(1800);
     bool touch_ok = input_pad_state() == PAD_ONLINE && input_pad_touches();
@@ -1490,6 +1505,8 @@ int main(int argc, char **argv) {
     mkfifo(motion_node, 0600);
     int motion_r = open(motion_node, O_RDONLY | O_NONBLOCK), motion_w = open(motion_node, O_WRONLY | O_NONBLOCK);
     setenv("SHIM_MOTION_NODE", motion_node, 1);
+    expect(pad_name_fits(motion_r, "DualSense Wireless Controller Motion Sensors"),
+           "EVIOCGNAME bounds the motion name");
     pad_plug("event13");
     pump(1800);
     bool still = input_pad_get(&p) && !p.motion; /* nothing before its first report */
