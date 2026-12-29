@@ -733,18 +733,24 @@ static void test_dstrigger(void) {
     ds_trigger_t l = { .mode = DS_TRIGGER_OFF }, r = { .mode = 0x21 };
     for (int i = 0; i < DS_TRIGGER_PARAMS; i++) r.param[i] = (uint8_t)(i + 1);
     uint8_t buf[DS_REPORT_MAX];
-    size_t n = ds_trigger_report(buf, true, 3, &l, &r);
+    size_t n = ds_trigger_report(buf, true, 3, &l, &r, DS_POWER_STRONG);
     expect(n == 78 && buf[0] == 0x31 && buf[1] == 0x30 && buf[2] == 0x10,
            "a Bluetooth trigger report is 0x31, 78 bytes, with the sequence and the 0x10 tag");
     expect(buf[3] == 0x0c && buf[13] == 0x21 && buf[14] == 1 && buf[23] == 10 && buf[24] == DS_TRIGGER_OFF,
            "it sets only the trigger flags, the right effect at 10 and the left at 21");
     uint32_t crc = (uint32_t)buf[74] | (uint32_t)buf[75] << 8 | (uint32_t)buf[76] << 16 | (uint32_t)buf[77] << 24;
-    expect(crc == 0x5ceca37fu, "its CRC32 is seeded with 0xA2 and covers the first 74 bytes");
-    (void)ds_trigger_report(buf, true, 19, &l, &r);
+    expect(buf[4] == 0x40 && buf[3 + 36] == DS_POWER_STRONG,
+           "it sets the power flag and the console's trigger intensity (Strong) in byte 36 of the common part");
+    expect(crc == 0x69adfc60u, "its CRC32 is seeded with 0xA2 and covers the first 74 bytes");
+    (void)ds_trigger_report(buf, true, 3, &l, &r, DS_POWER_WEAK);
+    expect(buf[3 + 36] == 0x90, "Weak is 0x90 there, as chiaki-ng sends it");
+    (void)ds_trigger_report(buf, true, 19, &l, &r, DS_POWER_STRONG);
     expect(buf[1] == 0x30, "the sequence wraps at 16");
-    n = ds_trigger_report(buf, false, 3, &l, &r);
+    n = ds_trigger_report(buf, false, 3, &l, &r, DS_POWER_STRONG);
     expect(n == 48 && buf[0] == 0x02 && buf[1] == 0x0c && buf[11] == 0x21 && buf[22] == DS_TRIGGER_OFF,
            "a USB trigger report is 0x02, 48 bytes, without a sequence or CRC");
+    (void)ds_trigger_report(buf, false, 3, &l, &r, DS_POWER_MEDIUM);
+    expect(buf[2] == 0x40 && buf[1 + 36] == 0x60, "... with the same power byte (Medium 0x60)");
 }
 
 static void test_tv_identity(void) {
@@ -1564,6 +1570,25 @@ int main(int argc, char **argv) {
         input_triggers_off();
         ssize_t n_off = hidraw_read(rd, buf, sizeof(buf));
         expect(n_off == 78 && buf[13] == DS_TRIGGER_OFF && buf[24] == DS_TRIGGER_OFF, "... and off frees both");
+        /* the console's trigger effect intensity: Off frees the triggers and drops effects, a strength comes
+         * back with the last effect */
+        input_triggers(off, eff);
+        (void)hidraw_read(rd, buf, sizeof(buf));
+        input_triggers_power(TRIG_POWER_OFF);
+        ssize_t n_poff = hidraw_read(rd, buf, sizeof(buf));
+        bool freed = n_poff == 78 && buf[13] == DS_TRIGGER_OFF;
+        input_triggers(off, eff);
+        ssize_t n_drop = hidraw_read(rd, buf, sizeof(buf));
+        expect(freed && n_drop == 0,
+               "with the console's trigger intensity Off the triggers go free and effects are dropped");
+        input_triggers_power(TRIG_POWER_MEDIUM);
+        ssize_t n_med = hidraw_read(rd, buf, sizeof(buf));
+        expect(n_med == 78 && buf[13] == 0x21 && buf[3 + 36] == DS_POWER_MEDIUM,
+               "at Medium the last effect comes back, with Medium's strength in the report");
+        input_triggers_power(TRIG_POWER_STRONG);
+        (void)hidraw_read(rd, buf, sizeof(buf));
+        input_triggers_off();
+        (void)hidraw_read(rd, buf, sizeof(buf));
         pad_unplug();
         pump(100);
         close(rd);

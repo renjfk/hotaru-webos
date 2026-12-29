@@ -53,6 +53,7 @@
 #include <chiaki/session.h>
 
 #include "../input/haptic.h"
+#include "../input/input.h"
 #include "../log.h"
 #include "../media/feeder.h"
 #include "../media/ndl.h"
@@ -168,7 +169,7 @@ static void lib_init(void) {
 /* ---------- event queue ---------- */
 
 static void sess_push_locked(const session_event_t *ev) {
-    if (ev->type == SESSION_EV_RUMBLE || ev->type == SESSION_EV_TRIGGERS) {
+    if (ev->type == SESSION_EV_RUMBLE || ev->type == SESSION_EV_TRIGGERS || ev->type == SESSION_EV_TRIGGER_POWER) {
         /* coalesce: only the latest level or effect matters, and a stall must not fill the queue with old
          * ones (a full queue drops the newest, which can be the one that turns the motors or the triggers off) */
         for (unsigned i = g_sess_tail; i != g_sess_head; i--) {
@@ -195,7 +196,8 @@ static void sess_drop_feedback_locked(void) {
     unsigned w = g_sess_head;
     for (unsigned i = g_sess_head; i != g_sess_tail; i++) {
         session_event_t ev = g_sessq[i % EV_QUEUE];
-        if (ev.type != SESSION_EV_RUMBLE && ev.type != SESSION_EV_TRIGGERS) g_sessq[w++ % EV_QUEUE] = ev;
+        if (ev.type != SESSION_EV_RUMBLE && ev.type != SESSION_EV_TRIGGERS && ev.type != SESSION_EV_TRIGGER_POWER)
+            g_sessq[w++ % EV_QUEUE] = ev;
     }
     g_sess_tail = w;
 }
@@ -480,6 +482,18 @@ static void session_event_cb(ChiakiEvent *event, void *user) {
             ev.trigger_right[0] = event->trigger_effects.type_right;
             memcpy(ev.trigger_right + 1, event->trigger_effects.right, 10);
             break;
+        case CHIAKI_EVENT_TRIGGER_INTENSITY: {
+            /* libchiaki's values: Off 0, Strong 1, Medium 2, Weak 3; sent when the console's setting is
+             * not Strong at the start, and when it changes */
+            static const int power[] = { TRIG_POWER_OFF, TRIG_POWER_STRONG, TRIG_POWER_MEDIUM, TRIG_POWER_WEAK };
+            static const char *const name[] = { "Off", "Strong", "Medium", "Weak" };
+            unsigned v = (unsigned)event->intensity;
+            if (v > 3) return;
+            log_msg("session: the console's trigger effect intensity is %s", name[v]);
+            ev.type = SESSION_EV_TRIGGER_POWER;
+            ev.trigger_power = power[v];
+            break;
+        }
         case CHIAKI_EVENT_QUIT: {
             ev.type = SESSION_EV_QUIT;
             const char *reason =

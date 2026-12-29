@@ -551,6 +551,8 @@ static bool g_trig_set;                 /* an effect other than off was sent: fr
 static ds_trigger_t g_trig_l, g_trig_r; /* what the pad plays now, as far as the writes went through */
 /* what the game asked for last: written again when the node opens */
 static ds_trigger_t g_want_l = { .mode = DS_TRIGGER_OFF }, g_want_r = { .mode = DS_TRIGGER_OFF };
+static bool g_trig_allowed = true;             /* the console's trigger effect intensity is not Off */
+static uint8_t g_trig_power = DS_POWER_STRONG; /* its strength, in the report */
 
 static const char *hidraw_dev_dir(void) {
     const char *env = getenv("HOTARU_HIDRAW_DIR");
@@ -560,7 +562,7 @@ static const char *hidraw_dev_dir(void) {
 static void hidraw_send(const ds_trigger_t *l, const ds_trigger_t *r) {
     if (g_hidraw_fd < 0) return;
     uint8_t buf[DS_REPORT_MAX];
-    size_t n = ds_trigger_report(buf, g_hidraw_bt, g_hidraw_seq++, l, r);
+    size_t n = ds_trigger_report(buf, g_hidraw_bt, g_hidraw_seq++, l, r, g_trig_power);
     if (write(g_hidraw_fd, buf, n) != (ssize_t)n) return; /* best effort: the pad may be gone */
     g_trig_l = *l;
     g_trig_r = *r;
@@ -631,7 +633,8 @@ static void hidraw_open(int pad_fd, const char *pad_path, const char *pad_name) 
     log_msg("gamepad: adaptive triggers yes (%s, %s)", dev, g_hidraw_bt ? "Bluetooth" : "USB");
     /* a pad switched off and on during a stream: the console may send an effect only when it changes, so the
      * last one goes out again now */
-    if (g_want_l.mode != DS_TRIGGER_OFF || g_want_r.mode != DS_TRIGGER_OFF) hidraw_send(&g_want_l, &g_want_r);
+    if (g_trig_allowed && (g_want_l.mode != DS_TRIGGER_OFF || g_want_r.mode != DS_TRIGGER_OFF))
+        hidraw_send(&g_want_l, &g_want_r);
 }
 
 void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]) {
@@ -642,7 +645,7 @@ void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]) {
     memcpy(r.param, right + 1, DS_TRIGGER_PARAMS);
     g_want_l = l; /* kept with no node open too: a pad that comes back gets it (hidraw_open) */
     g_want_r = r;
-    if (g_hidraw_fd < 0) return;
+    if (g_hidraw_fd < 0 || !g_trig_allowed) return;
     if (!memcmp(&l, &g_trig_l, sizeof(l)) && !memcmp(&r, &g_trig_r, sizeof(r))) return;
     hidraw_send(&l, &r);
 }
@@ -651,6 +654,25 @@ void gamepad_triggers_off(void) {
     g_want_l = g_want_r = g_trig_off;
     if (g_hidraw_fd < 0 || !g_trig_set) return;
     hidraw_send(&g_trig_off, &g_trig_off);
+}
+
+/* the console's trigger effect intensity: Off frees the triggers and drops the effects that follow (as
+ * chiaki-ng does); a new strength goes out with the effect the game asked for last */
+void gamepad_triggers_power(trig_power_t power) {
+    static const uint8_t bytes[] = { [TRIG_POWER_WEAK] = DS_POWER_WEAK,
+                                     [TRIG_POWER_MEDIUM] = DS_POWER_MEDIUM,
+                                     [TRIG_POWER_STRONG] = DS_POWER_STRONG };
+    bool allowed = power != TRIG_POWER_OFF;
+    uint8_t byte = allowed ? bytes[power] : g_trig_power;
+    if (allowed == g_trig_allowed && byte == g_trig_power) return;
+    g_trig_allowed = allowed;
+    g_trig_power = byte;
+    if (g_hidraw_fd < 0) return;
+    if (!allowed) {
+        if (g_trig_set) hidraw_send(&g_trig_off, &g_trig_off);
+    } else if (g_want_l.mode != DS_TRIGGER_OFF || g_want_r.mode != DS_TRIGGER_OFF) {
+        hidraw_send(&g_want_l, &g_want_r);
+    }
 }
 
 static void motion_close(void) {

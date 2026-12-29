@@ -38,6 +38,7 @@ bool gamepad_can_rumble(void);                    /* the node takes FF_RUMBLE */
 bool gamepad_can_touch(void);                     /* the node reports touchpad touches (ABS_MT_*) */
 /* a DualSense's L2/R2 effect, a mode and 10 params each, to its hidraw node (no-op without one) */
 void gamepad_triggers(const uint8_t left[11], const uint8_t right[11]);
-void gamepad_triggers_off(void); /* free both triggers if an effect is set */
+void gamepad_triggers_off(void);                 /* free both triggers if an effect is set */
+void gamepad_triggers_power(trig_power_t power); /* the console's trigger effect intensity */
 
 #endif

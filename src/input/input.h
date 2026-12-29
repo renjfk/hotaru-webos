@@ -121,6 +121,10 @@ void input_rumble(uint8_t left, uint8_t right); /* 0..255; 0/0 stops (pad FF_RUM
 /* a PS5's L2/R2 effect: a mode and 10 params each; input_triggers_off() frees the triggers */
 void input_triggers(const uint8_t left[11], const uint8_t right[11]);
 void input_triggers_off(void);
+/* the console's trigger effect intensity (Settings > Accessories > Controllers on the PS5): Off drops the
+ * effects and frees the triggers, the others set their strength. Strong until the console says otherwise */
+typedef enum { TRIG_POWER_OFF, TRIG_POWER_WEAK, TRIG_POWER_MEDIUM, TRIG_POWER_STRONG } trig_power_t;
+void input_triggers_power(trig_power_t power);
 
 #ifdef HOTARU_SIM
 void input_sim_wheel(float wheel_y); /* simulator: the mouse wheel stands in for the right stick */

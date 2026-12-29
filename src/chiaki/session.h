@@ -50,12 +50,13 @@
 #define SESSION_PSN_CODE_MAX 1024
 
 typedef enum {
-    SESSION_EV_PROGRESS,  /* connecting, progress 0..100 */
-    SESSION_EV_CONNECTED, /* CHIAKI_EVENT_CONNECTED: stream is up */
-    SESSION_EV_LOGIN_PIN, /* CHIAKI_EVENT_LOGIN_PIN_REQUEST: ask the user, then session_set_login_pin() */
-    SESSION_EV_RUMBLE,    /* CHIAKI_EVENT_RUMBLE: forward to the pad (evdev FF_RUMBLE works on this TV) */
-    SESSION_EV_TRIGGERS,  /* CHIAKI_EVENT_TRIGGER_EFFECTS: a DualSense L2/R2 effect (mode + 10 params each) */
-    SESSION_EV_QUIT,      /* CHIAKI_EVENT_QUIT: session over, see reason */
+    SESSION_EV_PROGRESS,      /* connecting, progress 0..100 */
+    SESSION_EV_CONNECTED,     /* CHIAKI_EVENT_CONNECTED: stream is up */
+    SESSION_EV_LOGIN_PIN,     /* CHIAKI_EVENT_LOGIN_PIN_REQUEST: ask the user, then session_set_login_pin() */
+    SESSION_EV_RUMBLE,        /* CHIAKI_EVENT_RUMBLE: forward to the pad (evdev FF_RUMBLE works on this TV) */
+    SESSION_EV_TRIGGERS,      /* CHIAKI_EVENT_TRIGGER_EFFECTS: a DualSense L2/R2 effect (mode + 10 params each) */
+    SESSION_EV_TRIGGER_POWER, /* CHIAKI_EVENT_TRIGGER_INTENSITY: the console's trigger effect intensity */
+    SESSION_EV_QUIT,          /* CHIAKI_EVENT_QUIT: session over, see reason */
 } session_event_type_t;
 
 typedef struct {
@@ -63,6 +64,7 @@ typedef struct {
     int progress;
     uint8_t rumble_left, rumble_right;
     uint8_t trigger_left[11], trigger_right[11]; /* SESSION_EV_TRIGGERS: [0] the mode, [1..10] its params */
+    int trigger_power;                           /* SESSION_EV_TRIGGER_POWER: a trig_power_t (input.h) */
     char reason[128];
     bool unreachable; /* QUIT of a local-network session that did not start a session on this network
                        * (no answer, or the console answered and refused): it may be elsewhere, so
