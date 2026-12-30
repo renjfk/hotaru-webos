@@ -52,8 +52,9 @@ typedef struct {
     int fps;           /* 30 or 60 */
     int bitrate_kbps;
     bool hdr;
-    bool custom;   /* the Stream panel's Custom mode: show the fine rows, the values are not a preset */
-    int smooth_ms; /* playout buffer that hides Wi-Fi stalls: 0 (off) .. 300; applies live */
+    bool custom;     /* the Stream panel's Custom mode: show the fine rows, the values are not a preset */
+    int smooth_ms;   /* playout buffer that hides Wi-Fi stalls: 0 (off) .. 300; applies live */
+    bool large_hevc; /* NDL v2 H.265 load at 3840x2160: helps TVs whose H.265 picture freezes */
 } stream_settings_t;
 
 typedef struct {

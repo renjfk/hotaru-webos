@@ -119,7 +119,9 @@ Settings. The TV remote's arrows, OK and Back do the same.
   settings, Quality (resolution and frame rate) and Bitrate. The **Codec** row is always there: H.264, H.265, or
   **HDR** on a PS5 (an HDR TV switches to HDR10; a PS4 always sends H.264 without HDR). A webOS 4 TV has no H.265 and
   no HDR, so there the row offers H.264 alone. **Smooth playback** adds a
-  short delay that hides Wi-Fi hiccups. If the picture stutters, try a lower preset, 100 or 150 ms of Smooth
+  short delay that hides Wi-Fi hiccups. **Large HEVC** is off by default; turn it on if the TV's H.265 picture
+  freezes while audio continues. It opens the TV decoder with a larger canvas but does not change the console's
+  resolution. Reconnect after changing it. If the picture stutters, try a lower preset, 100 or 150 ms of Smooth
   playback, or Custom with a lower bitrate.
 - **Controller**: rumble (turning it on gives a short buzz), whether the touchpad's touches reach the console, and the
   controller in use. A DualSense works for every stick and trigger and every button but Mute. On webOS 6 it cannot

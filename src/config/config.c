@@ -115,6 +115,7 @@ static void write_all(FILE *f) {
     put_int(f, "stream.hdr", c->stream.hdr);
     put_int(f, "stream.custom", c->stream.custom);
     put_int(f, "stream.smooth_ms", c->stream.smooth_ms);
+    put_int(f, "stream.large_hevc", c->stream.large_hevc);
     put_int(f, "input.rumble", c->input.rumble);
     put_int(f, "input.touch", c->input.touchpad);
     put_int(f, "session.sleep_on_disconnect", c->session.sleep_on_disconnect);
@@ -305,6 +306,7 @@ static void apply(const char *k, const char *v, config_host_t *hosts, bool *seen
     else if (!strcmp(k, "stream.hdr")) get_bool(v, &s->hdr);
     else if (!strcmp(k, "stream.custom")) get_bool(v, &s->custom);
     else if (!strcmp(k, "stream.smooth_ms")) get_int(v, 0, 300, &s->smooth_ms);
+    else if (!strcmp(k, "stream.large_hevc")) get_bool(v, &s->large_hevc);
     else if (!strcmp(k, "input.rumble")) get_bool(v, &in->rumble);
     else if (!strcmp(k, "input.touch")) get_bool(v, &in->touchpad);
     else if (!strcmp(k, "session.sleep_on_disconnect")) get_bool(v, &g_config.session.sleep_on_disconnect);
