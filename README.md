@@ -10,13 +10,8 @@
 # Hotaru
 
 PlayStation Remote Play for LG webOS TVs. A native app built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)'s
-libchiaki that streams a PS5 or PS4 to the TV with hardware decoding, played with a DualShock 4 and driven by the
-TV remote or the controller.
-
-> [!NOTE]
-> This is an early beta, built and tested on one TV (an LG 50UP75003LF on webOS 6). Things may break and other
-> TVs are untested. If you run into problems, an [issue](https://github.com/renjfk/hotaru-webos/issues) is always
-> welcome.
+libchiaki that streams a PS5 or PS4 to the TV with hardware decoding, played with a DualSense, DualShock or Switch Pro
+controller and driven by the controller or the TV remote.
 
 > [!IMPORTANT]
 > Hotaru is not on the LG Content Store: it installs on a TV in Developer Mode (or one rooted with the
@@ -87,6 +82,7 @@ The name is Japanese: hotaru (蛍) is a firefly, a small light glowing in anothe
 | DualShock 4 (Bluetooth)          | Tested, with rumble                                                       |
 | DualShock 3 (USB)                | Tested; no rumble and no touchpad                                         |
 | DualSense (Bluetooth)            | Tested; rumble, touches, motion and adaptive triggers on webOS 11 only    |
+| Switch Pro Controller            | Tested; mapped by physical position, digital triggers                     |
 
 What is proven on the TV and what only in the tests is tracked in [docs/STATUS.md](docs/STATUS.md).
 
@@ -99,17 +95,19 @@ What is proven on the TV and what only in the tests is tracked in [docs/STATUS.m
   needs webOS 4 or newer; a webOS 4 TV plays H.264 SDR only, since its older media API has no H.265 or HDR
 - A PS5 or PS4 with Remote Play on: Settings > System > Remote Play
 - The TV on an Ethernet cable for the smoothest stream (Wi-Fi works, with Smooth playback hiding its hiccups)
-- A DualShock 4 paired with the TV (optional: the TV remote drives everything but the game)
+- A supported controller paired with the TV (optional: the TV remote drives everything but the game)
 
 ### Quick Start
 
-1. Download `com.renjfk.hotaru_<version>_arm.ipk` from the
-   [latest release](https://github.com/renjfk/hotaru-webos/releases/latest)
-2. Install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or from this repository:
-   `scripts/tv.sh key <passphrase>` once, then `scripts/tv.sh install <file.ipk>`
-3. Open **Hotaru** on the TV, choose **Add a console** and follow it: the console's PIN from
+1. Install **Hotaru** from the **Available** tab in
+   [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or directly from the
+   [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) on a rooted TV. You can also download
+   `com.renjfk.hotaru_<version>_arm.ipk` from the
+   [latest release](https://github.com/renjfk/hotaru-webos/releases/latest) and install it manually in Dev Manager or
+   from this repository (`scripts/tv.sh key <passphrase>` once, then `scripts/tv.sh install <file.ipk>`)
+2. Open **Hotaru** on the TV, choose **Add a console** and follow it: the console's PIN from
    Settings > System > Remote Play > Link Device, or sign in to PSN with your phone
-4. Pick the console and **Start Remote Play**
+3. Pick the console and **Start Remote Play**
 
 The [user guide](docs/user-guide.md) covers Developer Mode, pairing both ways, playing, the settings and
 troubleshooting.

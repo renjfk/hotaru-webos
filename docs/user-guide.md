@@ -21,25 +21,30 @@ Hotaru is not in the LG Content Store, so the TV has to accept apps from elsewhe
 - **Root**: on a rooted TV, the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) installs and
   keeps apps without Developer Mode's time limit.
 
-You also need a PS5 or PS4, and for playing, a DualShock 4 paired with the TV over Bluetooth (in the TV's Bluetooth
-settings; hold Share and PS on the controller until its light flashes). The TV remote drives everything except the
-game itself.
+You also need a PS5 or PS4, and for playing, a supported controller paired with the TV (DualSense, DualShock 4,
+DualShock 3 or Switch Pro Controller; on a PlayStation pad, hold Share/Create and PS until its light flashes to pair
+over Bluetooth in the TV's settings). The TV remote drives everything except the game itself.
 
 ## Installing
 
-Download `com.renjfk.hotaru_<version>_arm.ipk` from the
-[latest release](https://github.com/renjfk/hotaru-webos/releases/latest), then either:
+Hotaru is listed in the [webOS Homebrew repo](https://repo.webosbrew.org), so you can install and update it directly:
 
 - **webOS Dev Manager**: install [Dev Manager](https://github.com/webosbrew/dev-manager-desktop) on a computer, add
-  the TV with the passphrase shown in its Developer Mode app, and install the `.ipk` from the Apps tab.
-- **From this repository** (macOS or Linux with `ssh` and `curl`):
+  the TV with the passphrase shown in its Developer Mode app, open the **Apps** tab, switch to **Available**, find
+  **Hotaru** and click **Install**.
+- **Homebrew Channel** (rooted TVs): open the Homebrew Channel on the TV, find **Hotaru** and install it.
 
-  ```bash
-  WEBOS_HOST=<the TV's address> scripts/tv.sh key <passphrase>
-  WEBOS_HOST=<the TV's address> scripts/tv.sh install com.renjfk.hotaru_<version>_arm.ipk
-  ```
+To install a specific release or prerelease manually instead, download `com.renjfk.hotaru_<version>_arm.ipk` from
+[GitHub Releases](https://github.com/renjfk/hotaru-webos/releases) and either click **Install** in Dev Manager's top
+bar to pick the `.ipk`, or use `scripts/tv.sh` from this repository (macOS or Linux with `ssh` and `curl`):
 
-Hotaru then shows up among the TV's apps. Installing a newer `.ipk` the same way updates it.
+```bash
+WEBOS_HOST=<the TV's address> scripts/tv.sh key <passphrase>
+WEBOS_HOST=<the TV's address> scripts/tv.sh install com.renjfk.hotaru_<version>_arm.ipk
+```
+
+Hotaru then shows up among the TV's apps. Updates install the same way (from Dev Manager, the Homebrew Channel or a
+newer `.ipk`).
 
 ## Preparing the console
 
