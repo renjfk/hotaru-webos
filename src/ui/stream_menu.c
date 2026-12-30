@@ -57,7 +57,7 @@ static int smooth_index(void) {
     return best;
 }
 
-/* the Gyro aim card steps through one list: Off, L2 Low..Max, Always Low..Max */
+/* the Gyro aim card steps the mode only: Off, L2, Always (the speed and style are in Settings) */
 static int gyro_index(void) { return LV_CLAMP(0, config_get()->input.gyro_aim, GYRO_STEPS - 1); }
 
 static const char *card_value(int i) {
