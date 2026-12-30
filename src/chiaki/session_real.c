@@ -262,7 +262,7 @@ static struct {
     unsigned gap_max_ms;       /* the longest wait between two frames arriving */
     unsigned push_max_ms;      /* the longest NDL_DirectVideoPlay call */
     int vbuf_max, abuf_max_ms; /* NDL's render queue (frames) and unplayed audio, -1 unknown */
-    unsigned pace_restarts;    /* smoothing: stalls longer than the delay (pacer_t.restarts) */
+    unsigned pace_restarts;    /* smoothing: frames late by a whole interval or more (pacer_t.restarts) */
     /* session_stats(): monotonic totals and the live window over them, for the stream menu */
     uint64_t total_frames, total_bytes;
     uint32_t live_ms; /* when the live window started, 0 = not yet */
@@ -937,7 +937,8 @@ static void stats_tick(void) {
             vs.dropped, as.dropped);
     int smooth = config_get()->stream.smooth_ms;
     if (smooth > 0)
-        log_msg("stats: smoothing up to %d ms, adding %d ms now, %u restart(s) so far (a stall longer than the delay)",
+        log_msg("stats: smoothing up to %d ms, adding %d ms now, %u restart(s) so far "
+                "(a frame late by a whole interval or more)",
                 smooth, SDL_AtomicGet(&g_av_delay_ms), restarts);
 }
 

@@ -950,6 +950,14 @@ static void test_pacer(void) {
     double late = second + 400;
     expect(pacer_schedule(&p, late, T, 200) == late + 200 && p.restarts == before + 1,
            "a long stall restarts the cadence with the full delay");
+    pacer_t q = { .next_ms = 1000, .adjust_ms = -T * PACER_MAX_SPEED };
+    double at = 1000 + 2 * T - 1; /* just under a full interval late */
+    expect(pacer_schedule(&q, at, T, 200) == at && q.restarts == 0 && q.adjust_ms == 0,
+           "a frame late by under an interval plays now and stops spending lead");
+    q = (pacer_t){ .next_ms = 1000 };
+    at = 1000 + 2 * T + 1; /* just over a full interval late */
+    expect(pacer_schedule(&q, at, T, 200) == at + 200 && q.restarts == 1,
+           "a frame late by over an interval refills the buffer");
 }
 
 static const unsigned char k_avatar_png[] = {
