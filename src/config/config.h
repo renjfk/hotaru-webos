@@ -76,7 +76,7 @@ typedef struct {
     debug_settings_t debug;
 } config_t;
 
-/* a console paired via Remote Play registration (keys come from libchiaki), or
+/* a console paired via Remote Play registration (keys come from Core), or
  * one found through the linked PSN account (holepunch; no address/keys) */
 typedef struct {
     char nickname[64];

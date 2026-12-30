@@ -1,8 +1,8 @@
 name: Build the webOS package
 description: >-
-  Install the webOS SDK, cross-build libchiaki and the app, and package the .ipk with its
-  checksum. Runs on a Linux arm64 or macOS runner (the toolchain builds scripts/webos-sdk.sh installs).
-  Expects a checkout with the chiaki-ng submodule.
+  Install the webOS SDK, cross-build chiaki-ng Core and the app, and package the .ipk with its
+  checksum. Runs on a Linux arm64 runner.
+  Expects a checkout with the chiaki-ng-core submodule.
 
 inputs:
   version:
@@ -30,32 +30,27 @@ runs:
       shell: bash
       run: scripts/webos-sdk.sh
 
-    - name: chiaki-ng's own submodules (only what libchiaki builds from)
-      id: ng
+    - name: Install Zig for the Core and webOS cross build
       shell: bash
       run: |
-        git -C chiaki-ng submodule update --init --depth 1 \
-          third-party/curl third-party/jerasure third-party/gf-complete third-party/nanopb
-        echo "sha=$(git rev-parse HEAD:chiaki-ng)" >> "$GITHUB_OUTPUT"
+        dir="$RUNNER_TEMP/zig"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz -o "$dir/sdk.tar.xz"
+        echo "a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795  $dir/sdk.tar.xz" | sha256sum -c -
+        tar -xJf "$dir/sdk.tar.xz" -C "$dir" --strip-components=1
+        echo "ZIG_DIR=$dir" >> "$GITHUB_ENV"
 
-    - name: Cache libchiaki
-      id: libchiaki
+    - name: Cache static C dependencies
+      id: deps
       uses: actions/cache@v4
       with:
-        path: out/chiaki-lib-staging
-        key: libchiaki-${{ runner.os }}-${{ runner.arch }}-${{ steps.ng.outputs.sha }}-${{ hashFiles('scripts/chiaki-lib-build-webos.sh') }}
+        path: out/core-deps
+        key: core-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/core-deps.sh', 'scripts/core-toolchain.sh', '.github/actions/build-ipk/action.yml') }}
 
-    - name: Build libchiaki and its static dependencies
-      if: steps.libchiaki.outputs.cache-hit != 'true'
+    - name: Build static C dependencies
+      if: steps.deps.outputs.cache-hit != 'true'
       shell: bash
-      run: |
-        if [ "$(uname -s)" = "Linux" ]; then
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config python3-venv
-        else
-          command -v pkg-config >/dev/null || brew install pkg-config
-        fi
-        scripts/chiaki-lib-build-webos.sh
+      run: scripts/core-deps.sh
 
     - name: Set the version
       shell: bash

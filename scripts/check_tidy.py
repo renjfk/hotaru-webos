@@ -7,8 +7,7 @@ Usage:
     python3 scripts/check_tidy.py src/app.c ...  # only these files
 
 The sources are checked as the macOS builds compile them, from the compile_commands.json of CMake
-configurations in out/lint/: the simulator (the app with main.c and the SDL display, and the real
-session backend when scripts/chiaki-lib-build-macos.sh has staged out/chiaki-lib-macos), the host tests
+configurations in out/lint/: the simulator (the app with main.c and the SDL display), the host tests
 (the simulated backend and the harness) and the design gallery. Code only the TV compiles (the NDL calls
 in media/ndl.c) is not covered. Needs what those builds need: SDL2 and LVGL in third_party/.
 
@@ -114,10 +113,7 @@ def main():
     if not pairs:
         print("No source files to check")
         return 0
-    staged = os.path.exists(os.path.join(PROJECT_DIR, "out", "chiaki-lib-macos", "lib", "libchiaki.a"))
-    if not staged:
-        print("note: out/chiaki-lib-macos is not staged, so chiaki/session_real.c is not checked "
-              "(scripts/chiaki-lib-build-macos.sh)")
+    print("note: clang-tidy covers the simulated C build. The TV build compiles the Core backend.")
 
     found = {}
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:

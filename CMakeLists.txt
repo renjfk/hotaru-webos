@@ -1,12 +1,19 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.24)
 include(cmake/AppVersion.cmake)
 project(hotaru VERSION ${HOTARU_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
-set(CMAKE_CXX_STANDARD 17)
-
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED sdl2)
+set(hotaru "${CMAKE_SOURCE_DIR}")
+set(WEBOS_SYSROOT "" CACHE PATH "webOS SDK sysroot")
+set(HOTARU_DEPS "" CACHE PATH "Static dependencies from scripts/core-deps.sh")
+if(NOT CMAKE_CROSSCOMPILING OR NOT EXISTS "${WEBOS_SYSROOT}/lib/libc.so.6")
+    message(FATAL_ERROR "Use ./build.sh for the TV, or configure sim/ for a desktop build")
+endif()
+set(SDL2_INCLUDE_DIRS "${WEBOS_SYSROOT}/usr/include/SDL2")
+set(SDL2_LIBRARIES "${WEBOS_SYSROOT}/usr/lib/libSDL2.so")
+option(BUILD_TESTING "Build the Core bridge tests" OFF)
+include(CTest)
+add_subdirectory(cmake/core)
 
 # every .c under src/ is part of the app: a new module needs no CMake change
 file(GLOB_RECURSE HOTARU_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.c")
@@ -23,40 +30,30 @@ target_link_libraries(lvgl PRIVATE ${SDL2_LIBRARIES})
 
 target_link_libraries(hotaru PRIVATE lvgl)
 
-# libchiaki (optional): cross-built by scripts/chiaki-lib-build-webos.sh into a
-# staging tree (include/ + lib/ + link.txt). Point CHIAKI_LIB_STAGING at it to
-# build the real session backend (chiaki/session_real.c); otherwise session.c
-# simulates. The link line is read from link.txt, the ordered list the build
-# script verifies (a glob would duplicate symbols: libevent.a contains the rest).
-set(CHIAKI_LIB_STAGING "" CACHE PATH "libchiaki staging dir from scripts/chiaki-lib-build-webos.sh")
-if(CHIAKI_LIB_STAGING)
-    if(NOT EXISTS "${CHIAKI_LIB_STAGING}/lib/libchiaki.a")
-        message(FATAL_ERROR "CHIAKI_LIB_STAGING=${CHIAKI_LIB_STAGING} has no lib/libchiaki.a")
-    endif()
-    target_include_directories(hotaru SYSTEM PRIVATE "${CHIAKI_LIB_STAGING}/include")
-    target_compile_definitions(hotaru PRIVATE HOTARU_HAVE_LIBCHIAKI=1)
-    # link.txt is the exact ordered link line the build script verified. Prefer it over a glob:
-    # libevent.a already contains libevent_core/extra/pthreads, so globbing defines symbols twice.
-    # Archives are recorded as @STAGING@/lib/... so a cached or moved staging tree still links.
-    file(READ "${CHIAKI_LIB_STAGING}/link.txt" CHIAKI_LINK_LINE)
-    string(REPLACE "@STAGING@" "${CHIAKI_LIB_STAGING}" CHIAKI_LINK_LINE "${CHIAKI_LINK_LINE}")
-    separate_arguments(CHIAKI_LINK_ARGS NATIVE_COMMAND "${CHIAKI_LINK_LINE}")
-    target_link_libraries(hotaru PRIVATE ${CHIAKI_LINK_ARGS})
-endif()
+target_compile_definitions(hotaru PRIVATE HOTARU_HAVE_CORE=1)
+target_include_directories(hotaru SYSTEM PRIVATE "${HOTARU_DEPS}/include")
+target_link_libraries(hotaru PRIVATE hotaru-core "${HOTARU_DEPS}/lib/libopus.a"
+                      "${HOTARU_DEPS}/lib/libjson-c.a" "${HOTARU_DEPS}/lib/libcurl.a")
+target_link_options(hotaru PRIVATE "LINKER:--gc-sections,-z,relro,-z,now,-s,--allow-shlib-undefined")
+add_custom_command(TARGET hotaru POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}"
+        "-DBINARY=$<TARGET_FILE:hotaru>" "-DWEBOS_SYSROOT=${WEBOS_SYSROOT}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/core/check-webos.cmake"
+    VERBATIM)
 
 if(CMAKE_CROSSCOMPILING)
     # NDL DirectMedia: the TV's hardware video/audio pipeline. Headers + lib ship in the SDK
     # sysroot (usr/include/libndl-media, lib/libNDL_directmedia); media/ndl.c opens the lib at
     # runtime and resolves the API it has (v2, else the v1 calls), so a webOS 4 TV streams
     # H.264 SDR through it. Only the headers are needed at build time.
-    find_path(NDL_INCLUDE_DIR NAMES NDL_directmedia_v2.h PATH_SUFFIXES libndl-media)
+    find_path(NDL_INCLUDE_DIR NAMES NDL_directmedia_v2.h PATHS "${WEBOS_SYSROOT}/usr/include/libndl-media" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
     if(NDL_INCLUDE_DIR)
         message(STATUS "NDL DirectMedia headers: ${NDL_INCLUDE_DIR}")
         target_compile_definitions(hotaru PRIVATE HOTARU_HAVE_NDL=1)
         target_include_directories(hotaru SYSTEM PRIVATE "${NDL_INCLUDE_DIR}")
         target_link_libraries(hotaru PRIVATE ${CMAKE_DL_LIBS})
     else()
-        message(WARNING "NDL DirectMedia headers not found: building without hardware media")
+        message(FATAL_ERROR "NDL DirectMedia headers not found")
     endif()
 
     install(TARGETS hotaru RUNTIME DESTINATION .)
@@ -67,14 +64,7 @@ if(CMAKE_CROSSCOMPILING)
     install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
     install(FILES LICENSES/lodepng.txt LICENSES/qrcodegen.txt LICENSES/OFL-1.1.txt DESTINATION licenses)
     install(FILES "${HOTARU_LVGL_DIR}/LICENCE.txt" DESTINATION licenses RENAME lvgl.txt)
-    if(CHIAKI_LIB_STAGING)
-        if(EXISTS "${CHIAKI_LIB_STAGING}/licenses")
-            install(DIRECTORY "${CHIAKI_LIB_STAGING}/licenses/" DESTINATION licenses)
-        else()
-            message(WARNING "${CHIAKI_LIB_STAGING} has no licenses/: re-run scripts/chiaki-lib-build-webos.sh")
-        endif()
-    endif()
-
+    install(FILES "${HOTARU_DEPS}/licenses/opus.txt" "${HOTARU_DEPS}/licenses/json-c.txt" DESTINATION licenses)
     set(CPACK_GENERATOR "External")
     set(CPACK_EXTERNAL_PACKAGE_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/AresPackage.cmake")
     set(CPACK_EXTERNAL_ENABLE_STAGING TRUE)

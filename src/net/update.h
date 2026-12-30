@@ -7,7 +7,7 @@
  * prerelease build (<base>.<run number>) hears of the release after its base, not of its base. One
  * .ipk serves every TV (one ABI, see docs/STATUS.md), so the tag is all there is to compare.
  *
- * Without libchiaki there is no libcurl (the host tests, a simulator without out/chiaki-lib-macos)
+ * Without Core there is no libcurl (the host tests, a simulator without HOTARU_NATIVE_CORE)
  * and nothing is asked. HOTARU_UPDATE_LATEST=<tag> answers in GitHub's place in every build (to see
  * the notice in the simulator). A failure (no network yet, no release, GitHub's rate limit) is only
  * logged: the next launch asks again.

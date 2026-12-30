@@ -10,7 +10,7 @@
  * reason. Elsewhere (host tests, simulator) every call is an honest stub and
  * ndl_available() returns false.
  *
- * The session drives this from libchiaki's threads: ndl_open() once before the
+ * The session drives this from Core's threads: ndl_open() once before the
  * session starts, ndl_push_video()/ndl_push_audio() per frame, ndl_close() when
  * it ends. NDL draws on a hardware video plane, not into the LVGL framebuffer:
  * how that plane composes with the SDL app surface is unverified on this TV

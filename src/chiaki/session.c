@@ -1,13 +1,13 @@
 /* chiaki/session.c - the simulated session/registration backend (see session.h).
  *
- * Compiled only when libchiaki is NOT linked; the real backend lives in
- * chiaki/session_real.c and is selected by HOTARU_HAVE_LIBCHIAKI. Sessions and
+ * Compiled only when Core is NOT linked; the real backend lives in
+ * chiaki/session_real.c and is selected by HOTARU_HAVE_CORE. Sessions and
  * registration run on the main thread here, so the UI can walk the whole flow;
- * no libchiaki threads exist in this build.
+ * no Core threads exist in this build.
  */
 #include "session.h"
 
-#ifndef HOTARU_HAVE_LIBCHIAKI
+#ifndef HOTARU_HAVE_CORE
 
 #include <SDL.h>
 #include <math.h>
@@ -58,7 +58,7 @@ void session_set_login_pin(const char *pin) {
 
 /* ---------- session event queue + the simulated session (see session.h) ---------- */
 
-#define SIM_SESSION_MS     3000 /* simulated handshake length while libchiaki is missing */
+#define SIM_SESSION_MS     3000 /* simulated handshake length while Core is missing */
 #define SIM_UNREACHABLE_MS 1000 /* a ".98" console gives up this soon on the local network */
 #define SESS_QUEUE         16
 
@@ -74,7 +74,7 @@ static struct {
     stream_settings_t stream;
 } g_session;
 
-static void lock_init(void) { /* main thread, before any libchiaki thread can exist */
+static void lock_init(void) { /* main thread, before any Core thread can exist */
     if (!g_lock) g_lock = SDL_CreateMutex();
 }
 
@@ -481,4 +481,4 @@ const char *session_reg_psn_url(void) {
     return url;
 }
 
-#endif /* !HOTARU_HAVE_LIBCHIAKI */
+#endif /* !HOTARU_HAVE_CORE */

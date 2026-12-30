@@ -137,7 +137,12 @@ typedef enum { APP_REG_IDLE, APP_REG_RUNNING, APP_REG_SUCCESS, APP_REG_FAILED } 
 /* account: the PSN account to pair the console with, an index into the linked accounts; -1 is refused
  * (a PS5 and a PS4 on 7.0+ need one) */
 void app_reg_submit_pin(const char *addr, const char *pin, bool ps5, int account);
+#ifdef HOTARU_HAVE_CORE
+void app_reg_begin_qr(void);
+const char *app_reg_psn_user_code(void);
+#else
 void app_reg_submit_psn_code(const char *code, bool ps5); /* PSN path: code -> tokens -> add the account */
+#endif
 
 /* the linked accounts, for Settings and Add a console */
 int app_psn_account_count(void);

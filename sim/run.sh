@@ -10,15 +10,12 @@
 # Needs SDL2 (`brew install sdl2`, or `dnf install SDL2-devel`); LVGL is fetched into
 # third_party/ by ./build.sh.
 #
-# If scripts/chiaki-lib-build-macos.sh has staged a native libchiaki
-# (out/chiaki-lib-macos/), the real session backend (chiaki/session_real.c) is
-# built in: real PSN linking, device list and registration. Otherwise the
-# simulated backend is used.
+# Set HOTARU_NATIVE_CORE=ON to build with the same Core bridge as the TV.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$ROOT/out/sim"
 export HOTARU_CONFIG_DIR="${HOTARU_CONFIG_DIR:-$BUILD/config}"
 
-cmake -S "$ROOT/sim" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -Wno-dev >/dev/null
+cmake -S "$ROOT/sim" -B "$BUILD" -DHOTARU_NATIVE_CORE="${HOTARU_NATIVE_CORE:-OFF}" -DCMAKE_BUILD_TYPE=Release -Wno-dev >/dev/null
 cmake --build "$BUILD" -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc)"
 exec "$BUILD/hotaru-sim" "$@"

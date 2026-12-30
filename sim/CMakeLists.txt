@@ -33,34 +33,13 @@ if(MATH_LIB)
     target_link_libraries(hotaru-sim PRIVATE ${MATH_LIB})
 endif()
 
-# Native libchiaki (optional): when scripts/chiaki-lib-build-macos.sh has staged
-# it, build the REAL session backend (chiaki/session_real.c) so the simulator
-# exercises real PSN/registration instead of the simulation. Same shape as the
-# webOS staging: include/ + lib/ + link.txt (the ordered, verified link line).
-set(CHIAKI_LIB_STAGING "" CACHE PATH "native libchiaki staging dir from scripts/chiaki-lib-build-macos.sh")
-if(NOT CHIAKI_LIB_STAGING AND EXISTS "${APP}/out/chiaki-lib-macos/lib/libchiaki.a")
-    set(CHIAKI_LIB_STAGING "${APP}/out/chiaki-lib-macos")
-endif()
-if(CHIAKI_LIB_STAGING)
-    if(NOT EXISTS "${CHIAKI_LIB_STAGING}/lib/libchiaki.a")
-        message(FATAL_ERROR "CHIAKI_LIB_STAGING=${CHIAKI_LIB_STAGING} has no lib/libchiaki.a")
-    endif()
-    message(STATUS "hotaru-sim: using native libchiaki from ${CHIAKI_LIB_STAGING}")
-    # session_real.c also uses json-c directly for the PSN token exchange
-    pkg_check_modules(JSONC REQUIRED json-c)
-    target_include_directories(hotaru-sim SYSTEM PRIVATE "${CHIAKI_LIB_STAGING}/include" ${JSONC_INCLUDE_DIRS})
-    target_compile_definitions(hotaru-sim PRIVATE HOTARU_HAVE_LIBCHIAKI=1)
-    file(READ "${CHIAKI_LIB_STAGING}/link.txt" CHIAKI_LINK_LINE)
-    string(REPLACE "@STAGING@" "${CHIAKI_LIB_STAGING}" CHIAKI_LINK_LINE "${CHIAKI_LINK_LINE}")
-    separate_arguments(CHIAKI_LINK_ARGS NATIVE_COMMAND "${CHIAKI_LINK_LINE}")
-    target_link_libraries(hotaru-sim PRIVATE ${CHIAKI_LINK_ARGS})
-    # system frameworks the static libcurl/libchiaki needs on macOS; link.txt
-    # cannot carry them (CMake mangles -framework), so resolve them here
-    foreach(fw CoreFoundation CoreServices Security SystemConfiguration)
-        find_library(FW_${fw} ${fw})
-        if(NOT FW_${fw})
-            message(FATAL_ERROR "hotaru-sim: macOS framework ${fw} not found")
-        endif()
-        target_link_libraries(hotaru-sim PRIVATE ${FW_${fw}})
-    endforeach()
+option(HOTARU_NATIVE_CORE "Connect to real consoles using chiaki-ng Core" OFF)
+if(HOTARU_NATIVE_CORE)
+    enable_language(CXX)
+    set(hotaru "${APP}")
+    include(CTest)
+    pkg_check_modules(MEDIA REQUIRED IMPORTED_TARGET opus json-c libcurl)
+    add_subdirectory("${APP}/cmake/core" core)
+    target_compile_definitions(hotaru-sim PRIVATE HOTARU_HAVE_CORE=1)
+    target_link_libraries(hotaru-sim PRIVATE hotaru-core PkgConfig::MEDIA)
 endif()

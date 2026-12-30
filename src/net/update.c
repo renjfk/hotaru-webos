@@ -9,7 +9,7 @@
 
 #include "../log.h"
 
-#ifdef HOTARU_HAVE_LIBCHIAKI
+#ifdef HOTARU_HAVE_CORE
 #include <curl/curl.h>
 #include <json-c/json.h>
 #endif
@@ -61,7 +61,7 @@ bool update_newer(const char *tag, const char *installed) {
     return false;
 }
 
-#ifdef HOTARU_HAVE_LIBCHIAKI
+#ifdef HOTARU_HAVE_CORE
 
 enum { FETCH_OK, FETCH_RETRY, FETCH_FAIL };
 

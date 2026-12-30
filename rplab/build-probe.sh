@@ -1,30 +1,9 @@
 #!/usr/bin/env bash
-# scripts/chiaki-lib-build-macos.sh - build libchiaki (chiaki-ng/lib) natively for macOS
-#
-# A host build so the simulator (sim/run.sh) can run the REAL backend
-# (chiaki/session_real.c) instead of the simulation: real PSN code -> token
-# exchange, real chiaki_holepunch_list_devices, real registration. The webOS app
-# uses scripts/chiaki-lib-build-webos.sh instead; this one is for local testing.
-#
-# Installs a staging tree the simulator links against:
-#   out/chiaki-lib-macos/include   chiaki/*.h (+ the generated chiaki/config.h), curl/
-#   out/chiaki-lib-macos/lib       libchiaki.a and the static archives it needs
-#   out/chiaki-lib-macos/link.txt  the ordered link line (archives, then system libs)
-#
-# System deps come from Homebrew: openssl@3, opus, json-c, libevent, miniupnpc.
-# chiaki-ng's in-tree curl (with experimental WebSockets), jerasure, gf-complete
-# and nanopb are built from its submodules.
-#
-#   scripts/chiaki-lib-build-macos.sh
-#   REBUILD=1 scripts/chiaki-lib-build-macos.sh      rebuild from scratch
-#
-# CHIAKI_NG_SRC and CHIAKI_STAGING build another chiaki-ng tree into another staging dir (rplab/build.sh
-# builds its patched copy that way); by default it is the submodule into out/chiaki-lib-macos.
+# Private library for the instrumented macOS lab only. Called by rplab/build.sh.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-CHIAKI_NG="${CHIAKI_NG_SRC:-$ROOT/chiaki-ng}"
-STAGING="${CHIAKI_STAGING:-$ROOT/out/chiaki-lib-macos}"
+CHIAKI_NG="${CHIAKI_NG_SRC:?Run rplab/build.sh}"
+STAGING="${CHIAKI_STAGING:?Run rplab/build.sh}"
 BUILD="$STAGING/build"
 REBUILD="${REBUILD:-0}"
 JOBS="$(sysctl -n hw.ncpu)"

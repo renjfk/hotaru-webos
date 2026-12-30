@@ -11,7 +11,7 @@
 #include "../config/config.h"
 #include "../log.h"
 
-#ifdef HOTARU_HAVE_LIBCHIAKI
+#ifdef HOTARU_HAVE_CORE
 #include <curl/curl.h>
 #include <json-c/json.h>
 #endif
@@ -78,7 +78,7 @@ bool avatar_poll(void) {
 
 /* ---------- fetching ---------- */
 
-#ifdef HOTARU_HAVE_LIBCHIAKI
+#ifdef HOTARU_HAVE_CORE
 
 typedef struct {
     uint8_t id[8];

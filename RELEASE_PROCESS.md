@@ -13,7 +13,7 @@ The manual release process involves:
 4. **Human review and approval** for quality control
 5. **Notes committed first** - the tag carries its notes, so the release page is the reviewed file
 6. **Workflow dispatch** - trigger GitHub Actions via `gh` CLI with the tag alone
-7. **Automated build and release** - the workflow cross-builds libchiaki and the app with the webOS toolchain,
+7. **Automated build and release** - the workflow cross-builds chiaki-ng Core and the app with the webOS toolchain,
    packages the `.ipk` and publishes the GitHub Release with it and its checksum
 
 ## Prerequisites
@@ -110,8 +110,8 @@ opencode will:
 4. **Check the README's screenshots** and regenerate them when a screen changed since the last release
 5. **Commit the notes** and **trigger the GitHub Actions workflow** with the tag alone
 6. The workflow **refuses a tag with no notes**, then **creates the tag**, and on a macOS arm64 runner installs the
-   webOS SDK (`scripts/webos-sdk.sh`), **cross-builds libchiaki** and its static dependencies
-   (`scripts/chiaki-lib-build-webos.sh`, cached per chiaki-ng commit), writes the version into `appinfo.json`
+   webOS SDK (`scripts/webos-sdk.sh`), **cross-builds chiaki-ng Core** and its static dependencies
+   (`scripts/core-deps.sh`, C dependencies cached per build recipe), writes the version into `appinfo.json`
    (`v0.2` is `0.2.0`: webOS wants three numbers), **builds and packages** the app (`./build.sh`) and publishes the
    GitHub Release with `com.renjfk.hotaru_<version>_arm.ipk`, its `.sha256` and `com.renjfk.hotaru.manifest.json`
 
@@ -172,7 +172,7 @@ candidates when they pick the base release they build on, since a candidate is a
 - **Screenshots checked** - `screenshots:check` proves the README shows the app being released
 - **Smart versioning** - minor for features/fixes, major for breaking changes
 - **Preview before action** - human approval required
-- **Full build pipeline** - toolchain, libchiaki, app, package and release all in one workflow
+- **Full build pipeline** - toolchain, chiaki-ng Core, app, package and release all in one workflow
 
 ## Prereleases
 
@@ -212,8 +212,8 @@ gh workflow run prerelease.yml -r <branch-name>   # a branch without a PR
   it again; the workflow refuses to tag without them
 - **Invalid release notes**: Review format requirements and regenerate the file
 - **Toolchain download fails**: The pinned webosbrew releases are in `scripts/webos-sdk.sh`
-- **libchiaki build fails**: Ensure `scripts/chiaki-lib-build-webos.sh` works locally first; a stale cache entry is
-  keyed on the chiaki-ng commit and the script, so changing either rebuilds it
+- **chiaki-ng Core build fails**: Ensure `scripts/core-deps.sh` works locally first; a stale cache entry is
+  keyed on the dependency recipe and Zig setup
 - **App build fails**: Ensure `./build.sh` builds with zero warnings locally first
 
 ---

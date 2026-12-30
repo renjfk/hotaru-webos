@@ -470,14 +470,13 @@ static void build_log(void) {
 
 static void build_about(void) {
     char ver[64];
-    snprintf(ver, sizeof(ver), "LVGL %d.%d.%d, SDL2, libchiaki from chiaki-ng", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
+    snprintf(ver, sizeof(ver), "LVGL %d.%d.%d, SDL2, chiaki-ng Core", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
              LVGL_VERSION_PATCH);
     prow_t *app = add_row(SET_ABOUT, "Hotaru " HOTARU_VERSION, "");
     app->kind = ROW_INFO;
     g.about_ver = app->caption;
     add_row(SET_ABOUT, "Remote Play",
-            session_available() ? "libchiaki: real sessions and registration"
-                                : "Simulated sessions (libchiaki not linked)")
+            session_available() ? "Core sessions and registration" : "Simulated sessions (Core not linked)")
         ->kind = ROW_INFO;
     prow_t *net = add_row(SET_ABOUT, "Network", "");
     net->kind = ROW_INFO;

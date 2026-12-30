@@ -9,8 +9,7 @@
 
 # Hotaru
 
-PlayStation Remote Play for LG webOS TVs. A native app built on [chiaki-ng](https://github.com/streetpea/chiaki-ng)'s
-libchiaki that streams a PS5 or PS4 to the TV with hardware decoding, played with a DualShock 4 and driven by the
+PlayStation Remote Play for LG webOS TVs. A native app built on [chiaki-ng Core](https://github.com/chiaki-ng/chiaki-ng-core) that streams a PS5 or PS4 to the TV with hardware decoding, played with a DualShock 4 and driven by the
 TV remote or the controller.
 
 > [!NOTE]
@@ -116,16 +115,25 @@ troubleshooting.
 
 ### Building from Source
 
-On macOS with Apple silicon (the webOS toolchain build used here is for it):
+Use Linux arm64 or macOS with CMake 3.24+, Perl, Make, and an unpacked Zig 0.17.1 distribution.
 
 ```bash
 git clone --recursive https://github.com/renjfk/hotaru-webos.git && cd hotaru-webos
 scripts/webos-sdk.sh                 # webosbrew's toolchain and ares-cli-rs into ~/webos-sdk
-scripts/chiaki-lib-build-webos.sh    # libchiaki and its static dependencies (once)
+export ZIG_DIR=/path/to/zig-0.17.1
+scripts/core-deps.sh                  # OpenSSL, curl, Opus and json-c (once)
 ./build.sh                           # dist/com.renjfk.hotaru_<version>_arm.ipk
 ```
 
-Without the libchiaki step the app builds with a simulated session backend, which is handy for UI work.
+The TV package requires Core. Zig builds the app and its static dependencies for ARM soft-float.
+The SDK provides the webOS headers, SDL2 and packaging tools. The build checks ELF dependencies and
+the required glibc versions against the SDK before packaging.
+
+Existing local pairings retain their keys. For PSN, sign in once with the new QR code and approve
+on your phone. Core stores the sign-in under the app's private configuration directory.
+The simulator uses a local fixture by default. To run the bridge test with the ARM toolchain,
+set BUILD_TESTING=ON during the build and run out/core-webos/cmake/core/hotaru-core-test with
+qemu-arm -cpu cortex-a7 -L /path/to/armel-sysroot. It uses an in-process console and temporary files.
 
 ## Contributing
 
@@ -155,9 +163,9 @@ When creating issues, please follow these naming conventions:
 - `feat: support the DualSense's adaptive triggers`
 - `fix: stream stutters on 5 GHz Wi-Fi`
 - `enhance: show the running game on the console tile`
-- `chore: update chiaki-ng`
+- `chore: update chiaki-ng Core`
 - `docs: add webOS 7 install steps`
-- `build: cache the libchiaki build in CI`
+- `build: cache the C dependencies in CI`
 
 #### Guidelines
 
@@ -169,16 +177,15 @@ When creating issues, please follow these naming conventions:
 ## Development
 
 - **Simulator** - `sim/run.sh` builds the whole app for macOS or Linux and runs it in a window: the keyboard is the TV
-  remote, the mouse wheel the right stick. With a native libchiaki (`scripts/chiaki-lib-build-macos.sh`) it talks to
-  real consoles and PSN; without, sessions and pairing are simulated.
+  remote, the mouse wheel the right stick. Set HOTARU_NATIVE_CORE=ON to use real consoles with a C++23
+  compiler, OpenSSL, libcurl with WebSocket support, json-c and Opus.
 - **Tests** - `tests/host/run.sh` (macOS or Linux, with SDL2) drives the real modules offscreen with a fake
   controller and writes a screenshot of every screen to `out/host-tests/shots/`.
 - **Screenshots** - the README's images are those renders (`mise run screenshots` remakes them);
   `mise run screenshots:check` reports the ones that no longer match the app, which a release requires.
 - **Tasks and lint** - [mise](https://mise.jdx.dev) pins the lint tools (`mise install` once) and has every command
   above as a task: `mise tasks` lists them. `mise run format` formats the C sources (clang-format), `mise run lint`
-  runs every check CI runs (clang-format, clang-tidy, shellcheck and actionlint), and `mise run libchiaki:update`
-  moves chiaki-ng to its newest commit.
+  runs the format, tidy, shell and workflow checks.
 - **On the TV** - `scripts/tv.sh` installs, launches (`--probe` for diagnostics), stops and reads the log over the
   Developer Mode SSH connection; [docs/TV-CHECKS.md](docs/TV-CHECKS.md) is the checklist for a release.
 - **Design** - [design/menu](design/menu/README.md) holds the interactive previews the screens came from.
@@ -193,7 +200,7 @@ Prereleases can be triggered from any PR by commenting `/prerelease` (collaborat
 ## Acknowledgements
 
 - [chiaki-ng](https://github.com/streetpea/chiaki-ng) and the original [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki):
-  libchiaki, the Remote Play protocol this app is built on
+  the Remote Play protocol, now provided by [Core](https://github.com/chiaki-ng/chiaki-ng-core)
 - [LVGL](https://lvgl.io) for the UI and [SDL2](https://libsdl.org) for the window and input
 - [webosbrew](https://www.webosbrew.org): the native toolchain, ares-cli-rs and the Homebrew Channel
 - [moonlight-tv](https://github.com/mariotaku/moonlight-tv) and [ss4s](https://github.com/mariotaku/ss4s), the
@@ -210,6 +217,6 @@ are trademarks of LG Electronics. The console and controller illustrations are o
 ## License
 
 This project is licensed under the [GNU Affero General Public License v3.0](LICENSE) with an additional permission to
-link OpenSSL, the same terms as chiaki-ng, whose libchiaki it links. Every release is built from its tag in this
+link OpenSSL, the same terms as chiaki-ng, whose Core it links. Every release is built from its tag in this
 repository, which is where its source is. The components it bundles and their licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

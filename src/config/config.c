@@ -487,6 +487,14 @@ int config_psn_add(const config_psn_t *account) {
     }
     config_psn_t *p = &g_psn[i];
     p->linked = account->linked || account->access_token[0] || account->refresh_token[0];
+#ifdef HOTARU_HAVE_CORE
+    // A Core QR sign-in replaces stale redirect-flow tokens for this account.
+    if (account->linked) {
+        memset(p->access_token, 0, sizeof(p->access_token));
+        memset(p->refresh_token, 0, sizeof(p->refresh_token));
+        p->expires_at = 0;
+    }
+#endif
     if (account->online_id[0]) snprintf(p->online_id, sizeof(p->online_id), "%s", account->online_id);
     if (account->access_token[0]) snprintf(p->access_token, sizeof(p->access_token), "%s", account->access_token);
     if (account->refresh_token[0]) snprintf(p->refresh_token, sizeof(p->refresh_token), "%s", account->refresh_token);

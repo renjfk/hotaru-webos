@@ -181,7 +181,7 @@ void ui_create(void) {
     char ifname[32], ip[64];
     if (app_local_ip(ifname, sizeof(ifname), ip, sizeof(ip))) log_event(LOG_INFO, "NET", "%s %s", ifname, ip);
     else log_event(LOG_WARN, "NET", "no IPv4 interface up");
-    if (!session_available()) log_event(LOG_WARN, "CHIAKI", "libchiaki is not linked: sessions are simulated");
+    if (!session_available()) log_event(LOG_WARN, "CHIAKI", "Core is not linked: sessions are simulated");
     log_event(LOG_OK, "INPUT",
               "D-pad or left stick move, Cross select, Circle back, L1/R1 Consoles/Settings, "
               "Share+Options stream menu");

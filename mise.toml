@@ -1,7 +1,7 @@
 # Pinned developer tools, the same versions locally and in CI (`mise install`), and the project's commands
 # as tasks (`mise tasks` lists them). The tasks call the scripts, which also run on their own; arguments pass
 # through: `mise run tv log -f` is `scripts/tv.sh log -f`.
-# Not here: the webOS toolchain (`mise run sdk`), and SDL2 and the libchiaki dependencies (Homebrew, see
+# Not here: the webOS toolchain (`mise run sdk`), and SDL2 and the native Core dependencies (Homebrew, see
 # README.md).
 
 [tools]
@@ -17,17 +17,9 @@ actionlint = "1.7.12"
 description = "Install the webOS toolchain and ares-cli-rs into ~/webos-sdk (once)"
 run = "scripts/webos-sdk.sh"
 
-[tasks."libchiaki:webos"]
-description = "Cross-build libchiaki and its static dependencies for the TV (once)"
-run = "scripts/chiaki-lib-build-webos.sh"
-
-[tasks."libchiaki:macos"]
-description = "Build libchiaki for this Mac, so the simulator talks to real consoles"
-run = "scripts/chiaki-lib-build-macos.sh"
-
-[tasks."libchiaki:update"]
-description = "Move chiaki-ng to its newest commit ([REF]) and update the notices"
-run = "scripts/chiaki-lib-update.sh"
+[tasks."core:deps"]
+description = "Cross-build the static C dependencies with Zig for the TV"
+run = "scripts/core-deps.sh"
 
 [tasks.build]
 description = "Build the .ipk into dist/"

@@ -73,5 +73,13 @@ jobs:
 
       - name: Build the .ipk
         uses: ./.github/actions/build-ipk
+        env:
+          BUILD_TESTING: "ON"
         with:
           version: 0.0.${{ github.run_number }}
+
+      - name: Test the ARM bridge with an in-process console
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user libc6-armel-cross
+          qemu-arm -cpu cortex-a7 -L /usr/arm-linux-gnueabi out/core-webos/cmake/core/hotaru-core-test

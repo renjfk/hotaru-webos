@@ -1,34 +1,9 @@
-/* chiaki/session.h - a PS Remote Play session and console registration, wrapping chiaki-ng's libchiaki.
+/* Hotaru session and registration API.
  *
- * Two backends implement this API, selected at compile time:
- *   - chiaki/session_real.c (HOTARU_HAVE_LIBCHIAKI, linked by CMakeLists.txt via
- *     CHIAKI_LIB_STAGING): real libchiaki; scripts/chiaki-lib-build-webos.sh is the
- *     proven cross-build recipe. session_available() returns true.
- *   - chiaki/session.c (otherwise): a simulation on the main thread (~3 s of progress,
- *     then connected; registration ~2 s) so the simulator and the host tests exercise
- *     the same app-side event mapping. session_available() returns false.
- * PSN: the OAuth token exchange, the account's device list, refreshing an expired access token
- * and the holepunch connection (connect to a via_psn console) are real in the libchiaki
- * backend; the PIN path is real too.
- *
- * Threading: libchiaki calls back on its own threads. Queue events here and
- * hand them to the main loop through session_poll() / session_reg_poll();
- * never touch LVGL or the app state from a libchiaki thread.
- * Media: the still-encoded H.264/H.265 NAL units and Opus frames go straight
- * to media/ndl.h (hardware decode), never through LVGL.
- *
- * Registration (pairing) has two ways in, both ending in REG_EV_SUCCESS with
- * the keys to store via config_host_add():
- *   PIN: session_reg_begin_pin(addr, pin, ps5, account_id) - the PIN from the
- *        console's Settings > System > Remote Play > Link Device; the console is paired for
- *        that PSN account (chiaki_regist_start).
- *   PSN: show session_reg_psn_url() (QR + text), the user signs in on a phone
- *        and types the `code=` value of the redirect page into
- *        session_reg_submit_code(); that yields REG_EV_PSN_LINKED with the
- *        account and tokens (store via config_psn_add()), then
- *        session_psn_fetch_devices(account_id) yields REG_EV_PSN_DEVICES with the
- *        consoles attached to that account (chiaki_holepunch_list_devices).
- * One operation runs at a time; session_reg_stop() cancels it (REG_EV_CANCELED).
+ * The TV uses chiaki-ng Core. Its worker threads publish events for the UI thread.
+ * Local registration returns keys for config_host_add(). PSN uses phone approval,
+ * then lists the account's consoles. Core persists credentials in its private store.
+ * The desktop fixture in session.c needs neither Core nor a real console.
  *
  * STUB: while session_reg_available() is false the operations are simulated
  * from session_reg_poll() (no threads): progress over ~2 s, then a success
@@ -51,12 +26,12 @@
 
 typedef enum {
     SESSION_EV_PROGRESS,      /* connecting, progress 0..100 */
-    SESSION_EV_CONNECTED,     /* CHIAKI_EVENT_CONNECTED: stream is up */
-    SESSION_EV_LOGIN_PIN,     /* CHIAKI_EVENT_LOGIN_PIN_REQUEST: ask the user, then session_set_login_pin() */
-    SESSION_EV_RUMBLE,        /* CHIAKI_EVENT_RUMBLE: forward to the pad (evdev FF_RUMBLE works on this TV) */
-    SESSION_EV_TRIGGERS,      /* CHIAKI_EVENT_TRIGGER_EFFECTS: a DualSense L2/R2 effect (mode + 10 params each) */
-    SESSION_EV_TRIGGER_POWER, /* CHIAKI_EVENT_TRIGGER_INTENSITY: the console's trigger effect intensity */
-    SESSION_EV_QUIT,          /* CHIAKI_EVENT_QUIT: session over, see reason */
+    SESSION_EV_CONNECTED,     /* stream is up */
+    SESSION_EV_LOGIN_PIN,     /* ask the user, then session_set_login_pin() */
+    SESSION_EV_RUMBLE,        /* forward to the pad (evdev FF_RUMBLE works on this TV) */
+    SESSION_EV_TRIGGERS,      /* a DualSense L2/R2 effect (mode + 10 params each) */
+    SESSION_EV_TRIGGER_POWER, /* the console's trigger effect intensity */
+    SESSION_EV_QUIT,          /* session over, see reason */
 } session_event_type_t;
 
 typedef struct {
@@ -102,7 +77,7 @@ typedef struct {
     float gyro_x, gyro_y, gyro_z, accel_x, accel_y, accel_z;
 } session_pad_t;
 
-bool session_available(void); /* true when the real libchiaki backend is linked */
+bool session_available(void); /* true when the real Core backend is linked */
 
 /* The reason line a TV with no media API at all gets: ss4s's two NDL generations (v2 for webOS 5+,
  * v1 for webOS 4) are both tried at runtime, so this reaches only a set that answers to neither
@@ -132,7 +107,7 @@ const session_pad_t *session_last_pad(void); /* the last state handed to the con
 /* live stream stats for the menu over the game: what the console is actually sending, as the
  * last second (smoothed) saw it. false when there is nothing to average yet, e.g. during the
  * first second after connecting, so the UI can show a placeholder. The real backend counts the
- * video payload libchiaki delivered (FEC parity and retransmits are not in it); the simulation
+ * video payload Core delivered (FEC parity and retransmits are not in it); the simulation
  * makes the numbers up from the stream settings. */
 typedef struct {
     double mbps; /* video payload, Mbit/s */
@@ -140,21 +115,17 @@ typedef struct {
 } session_stats_t;
 bool session_stats(session_stats_t *out);
 
-/* wake a console in standby (chiaki_discovery_wakeup, UDP broadcast works on this TV) */
+/* wake a console in standby (UDP broadcast works on this TV) */
 bool session_wakeup(const config_host_t *host);
 
-/* ask the running session's console to go to rest mode (chiaki_session_goto_bed). The request
+/* ask the running session's console to go to rest mode. The request
  * goes over the control channel and is fire-and-forget: no acknowledgement comes back. Call it
  * before session_stop(), while the session is still up. */
 bool session_sleep(void);
 
 /* ---------- discovery ----------
- * chiaki_discovery_service at chiaki-ng's pace: a search every 500 ms to 255.255.255.255 and
- * every interface's broadcast address, on the PS4 (987) and the PS5 (9302) port; a console that
- * misses 3 in a row is dropped. The list is copied on libchiaki's thread under a lock, so any
- * thread may read it. The simulation answers for the paired consoles in config (an address
- * ending in ".98" never answers, one ending in ".97" sleeps until woken) plus one unpaired
- * PS5. */
+ * Core publishes network snapshots to a locked queue. The simulation answers for the paired consoles in config (an
+ * address ending in ".98" never answers, one ending in ".97" sleeps until woken) plus one unpaired PS5. */
 
 #define SESSION_FOUND_MAX 16
 
@@ -178,9 +149,9 @@ typedef enum {
     REG_EV_PROGRESS,    /* progress 0..100 of the running operation */
     REG_EV_PSN_LINKED,  /* code exchanged: psn is valid; store it, then session_psn_fetch_devices() */
     REG_EV_PSN_DEVICES, /* devices[]/device_count: the consoles attached to the PSN account */
-    REG_EV_SUCCESS,     /* CHIAKI_REGIST_EVENT_TYPE_FINISHED_SUCCESS: host is valid */
-    REG_EV_FAILED,      /* CHIAKI_REGIST_EVENT_TYPE_FINISHED_FAILED (or the token exchange): see reason */
-    REG_EV_CANCELED,    /* CHIAKI_REGIST_EVENT_TYPE_FINISHED_CANCELED, after session_reg_stop() */
+    REG_EV_SUCCESS,     /* host is valid */
+    REG_EV_FAILED,      /* (or the token exchange): see reason */
+    REG_EV_CANCELED,    /* after session_reg_stop() */
 } session_reg_event_type_t;
 
 #define SESSION_PSN_DEVICES_MAX 8
@@ -195,7 +166,7 @@ typedef struct {
 typedef struct {
     session_reg_event_type_t type;
     unsigned op;      /* operation generation: the real backend drops stale results */
-    bool from_regist; /* from a chiaki_regist operation (its fini path), set by the real backend */
+    bool from_regist; /* from the PIN pairing worker, set by the real backend */
     int progress;
     config_host_t host;                                    /* valid on REG_EV_SUCCESS */
     config_psn_t psn;                                      /* valid on REG_EV_PSN_LINKED */
@@ -205,15 +176,22 @@ typedef struct {
     char reason[128]; /* valid on REG_EV_FAILED */
 } session_reg_event_t;
 
-bool session_reg_available(void); /* true when the real libchiaki backend is linked */
+bool session_reg_available(void); /* true when the real Core backend is linked */
 bool session_reg_begin_pin(const char *addr, const char *pin, bool ps5, const uint8_t account_id[8]);
+#ifdef HOTARU_HAVE_CORE
+bool session_reg_begin_qr(void);
+const char *session_reg_psn_user_code(void);
+bool session_psn_linked(const uint8_t account[8]);
+bool session_psn_forget(const uint8_t account[8]);
+#else
 bool session_reg_begin_psn(const uint8_t account_id[8], bool ps5);
 bool session_reg_submit_code(const char *code); /* PSN redirect `code=` value -> tokens + account id */
+#endif
 /* list the consoles attached to one stored account; false when it is not stored or has no token */
 bool session_psn_fetch_devices(const uint8_t account_id[8]);
 void session_reg_stop(void);
 bool session_reg_running(void);
 bool session_reg_poll(session_reg_event_t *out); /* main thread only: next queued event, if any */
-const char *session_reg_psn_url(void);           /* Sony authorize URL with duid = config_device_uid() */
+const char *session_reg_psn_url(void);           /* approval URL while a QR sign-in is pending */
 
 #endif

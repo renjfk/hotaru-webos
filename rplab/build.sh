@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
 # rplab/build.sh - build the Remote Play lab: libchiaki with the experiment hooks, and the daemon (rpd).
 #
-# The hooks (rplab/chiaki-probe.patch) go into a copy of chiaki-ng (out/rplab/chiaki-ng, a throwaway git
-# repository of the submodule's tree), which scripts/chiaki-lib-build-macos.sh builds into the lab's own
-# staging (out/rplab/chiaki-lib): the submodule, out/chiaki-lib-macos and the app's builds never see them.
-# The copy is made again when the submodule's commit or the patch changes; otherwise edits made in it
-# survive, and --save-patch writes them back into the patch.
+# This standalone macOS research tool patches an old protocol implementation.
+# It owns a private checkout. No part of it is used or fetched by a Hotaru build.
 #
 #   rplab/build.sh                  build what changed
 #   rplab/build.sh --save-patch     the copy's changes (lib/) -> rplab/chiaki-probe.patch
 #   REBUILD=1 rplab/build.sh        copy chiaki-ng and build libchiaki from scratch
 #
-# Needs what the simulator's real backend needs (see scripts/chiaki-lib-build-macos.sh), plus
+# See rplab/build-probe.sh for dependencies, plus
 # `brew install luajit ffmpeg`.
 set -euo pipefail
 
@@ -22,14 +19,16 @@ SRC="$OUT/chiaki-ng"
 STAGING="$OUT/chiaki-lib"
 PATCH="$LAB/chiaki-probe.patch"
 STAMP="$OUT/chiaki-ng.stamp"
+UPSTREAM="$OUT/probe-source"
+PIN=43728af2e639fecb8a7af1cd68c29820a40de973
 
 die() { echo "error: $*" >&2; exit 1; }
 log() { printf '\n== %s\n' "$*"; }
 
-# the submodule's commit and local changes, and the patch: a new copy when any of them changes
+# Rebuild the private copy when the upstream snapshot or the patch changes.
 stamp() {
-    printf '%s %s %s\n' "$(git -C "$ROOT/chiaki-ng" rev-parse HEAD)" \
-        "$(git -C "$ROOT/chiaki-ng" diff | shasum | cut -d' ' -f1)" "$(shasum "$PATCH" | cut -d' ' -f1)"
+    printf '%s %s %s\n' "$(git -C "$UPSTREAM" rev-parse HEAD)" \
+        "$(git -C "$UPSTREAM" diff | shasum | cut -d' ' -f1)" "$(shasum "$PATCH" | cut -d' ' -f1)"
 }
 
 if [ "${1:-}" = "--save-patch" ]; then
@@ -48,20 +47,28 @@ mkdir -p "$OUT"
 
 # ---------- libchiaki with the hooks ----------
 
-if [ ! -f "$ROOT/chiaki-ng/third-party/curl/CMakeLists.txt" ]; then
+if [ ! -d "$UPSTREAM/.git" ]; then
+    git init -q "$UPSTREAM"
+    git -C "$UPSTREAM" remote add origin https://github.com/streetpea/chiaki-ng.git
+fi
+if ! git -C "$UPSTREAM" cat-file -e "$PIN^{commit}" 2>/dev/null; then
+    git -C "$UPSTREAM" fetch --no-tags --depth=1 origin "$PIN"
+fi
+git -C "$UPSTREAM" checkout --quiet --detach "$PIN"
+if [ ! -f "$UPSTREAM/third-party/curl/CMakeLists.txt" ]; then
     log "initializing chiaki-ng's third-party submodules"
-    git -C "$ROOT/chiaki-ng" submodule update --init \
+    git -C "$UPSTREAM" submodule update --init \
         third-party/curl third-party/gf-complete third-party/jerasure third-party/nanopb
 fi
 
 fresh=0
 if [ "${REBUILD:-0}" = 1 ] || [ ! -d "$SRC/.git" ] || [ "$(cat "$STAMP" 2>/dev/null)" != "$(stamp)" ]; then
-    log "copying chiaki-ng $(git -C "$ROOT/chiaki-ng" rev-parse --short HEAD) to $SRC"
+    log "copying chiaki-ng $(git -C "$UPSTREAM" rev-parse --short HEAD) to $SRC"
     rm -rf "$SRC"
     mkdir -p "$SRC"
     # what the library build reads: the GUI, the clients and the docs stay behind
     rsync -a --exclude=.git --exclude=/assets --exclude=/docs --exclude=/doc --exclude=/gui --exclude=/android \
-        --exclude=/switch --exclude=/scripts --exclude=/test --exclude=/cli "$ROOT/chiaki-ng/" "$SRC/"
+        --exclude=/switch --exclude=/scripts --exclude=/test --exclude=/cli "$UPSTREAM/" "$SRC/"
     git -C "$SRC" init -q
     git -C "$SRC" config core.autocrlf false # a snapshot as it is, whatever the global setting
     git -C "$SRC" add -A
@@ -74,12 +81,7 @@ fi
 
 if [ "$fresh" = 1 ] || [ ! -f "$STAGING/lib/libchiaki.a" ] ||
     [ -n "$(find "$SRC/lib" -type f -newer "$STAGING/lib/libchiaki.a" | head -1)" ]; then
-    # the protobuf generator's Python environment: reuse the one the simulator's build made
-    if [ ! -e "$STAGING/pyenv" ] && [ -d "$ROOT/out/chiaki-lib-macos/pyenv" ]; then
-        mkdir -p "$STAGING"
-        ln -s "$ROOT/out/chiaki-lib-macos/pyenv" "$STAGING/pyenv"
-    fi
-    CHIAKI_NG_SRC="$SRC" CHIAKI_STAGING="$STAGING" REBUILD="$fresh" "$ROOT/scripts/chiaki-lib-build-macos.sh"
+    CHIAKI_NG_SRC="$SRC" CHIAKI_STAGING="$STAGING" REBUILD="$fresh" "$LAB/build-probe.sh"
 fi
 
 # ---------- the daemon ----------

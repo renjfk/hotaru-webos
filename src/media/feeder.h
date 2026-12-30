@@ -1,6 +1,6 @@
 /* media/feeder.h - a bounded copy queue with its own worker thread.
  *
- * libchiaki hands over video frames and audio packets on its network receive thread. If that
+ * Core hands over video frames and audio packets on its network receive thread. If that
  * thread blocks (the hardware decoder taking its time, Opus decoding, NDL pacing the audio) the
  * stream's UDP socket overflows and the kernel drops the console's packets. A feeder copies each
  * buffer into a slot and returns at once; its thread then calls fn() for every buffer, in push

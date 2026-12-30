@@ -1,4 +1,4 @@
-# Build outputs: the app, the libchiaki staging, the host tests, the simulator, the design gallery
+# Build outputs: the app, the Core staging, the host tests, the simulator, the design gallery
 out/
 dist/
 
@@ -10,3 +10,6 @@ third_party/
 
 # Python bytecode from the lint scripts
 __pycache__/
+
+# Untracked checkout left by pre-Core builds
+/chiaki-ng/

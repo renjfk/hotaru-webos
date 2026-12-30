@@ -76,7 +76,8 @@ static struct {
     /* ready */
     lv_obj_t *done_title, *done_btn[2], *done_box;
     /* PSN sign-in */
-    lv_obj_t *code_ta, *link_btn, *psn_msg;
+    lv_obj_t *code_ta, *qr_card, *link_btn, *psn_msg;
+    char qr_url[768];
     /* the consoles found */
     lv_obj_t *found_title, *found_text, *found_list, *found_done;
     /* the keyboard */
@@ -279,7 +280,11 @@ static lv_obj_t *illus_psn(lv_obj_t *aside) {
     lv_obj_align(ctl_rect(phone, pw / 3, 10, LV_RADIUS_CIRCLE, COL_FROST, 60), LV_ALIGN_TOP_MID, 0, 14);
     lv_obj_t *scr = ctl_rect(phone, pw - 40, pw - 40, 16, COL_FROST, LV_OPA_COVER);
     lv_obj_align(scr, LV_ALIGN_TOP_MID, 0, 48);
+#ifdef HOTARU_HAVE_CORE
+    lv_obj_center(ctl_ps_diamond(scr, pw / 2));
+#else
     lv_obj_center(ui_qr(scr, app_reg_psn_url(), pw - 60));
+#endif
     for (int i = 0; i < 3; i++) {
         lv_obj_t *line = ctl_rect(phone, (pw - 60) * (3 - i) / 3, 12, LV_RADIUS_CIRCLE, COL_FROST, 50);
         lv_obj_align(line, LV_ALIGN_TOP_LEFT, 22, pw + 34 + i * 28);
@@ -546,12 +551,17 @@ static void build_linking(void) {
     title(m, "Signing in");
     R.link_status = text(m, "");
     R.link_pct = ctl_label(m, FONT_HERO, COL_PSN_HI, "0%");
+#ifdef HOTARU_HAVE_CORE
+    R.qr_card = ctl_rect(R.aside[REG_LINKING], 470, 470, 36, COL_FROST, LV_OPA_COVER);
+    lv_obj_center(R.qr_card);
+#else
     lv_obj_t *inner = ring_box(R.aside[REG_LINKING], &R.link_ring, COL_PSN_HI);
     lv_coord_t d = 440 * 64 / 100 * 80 / 100;
     lv_obj_t *em = ctl_rect(inner, d, d, LV_RADIUS_CIRCLE, 0, LV_OPA_COVER);
     ctl_grad(em, COL_PSN, COL_PSN_DEEP);
     lv_obj_center(em);
     lv_obj_center(ctl_ps_diamond(em, d * 56 / 100));
+#endif
 }
 
 /* ----- ready ----- */
@@ -596,6 +606,16 @@ static void done_show(void) {
 
 /* ----- PSN sign-in ----- */
 
+#ifdef HOTARU_HAVE_CORE
+static void build_psn(void) {
+    lv_obj_t *m = col(REG_PSN);
+    title(m, "Sign in with your phone");
+    text(m, "Press OK to show a PlayStation sign-in code. Scan it on your phone and approve the request.");
+    R.link_btn = ctl_button(m, 430, BTN_H, LV_SYMBOL_RIGHT, "Show QR code");
+    R.psn_msg = wrap(m, FONT_BODY, COL_DANGER_TEXT, "", MAIN_W);
+    illus_psn(R.aside[REG_PSN]);
+}
+#else
 /* The redirect page's address, drawn as the browser window it is. The code ends where the cid
  * starts, so both boundaries stay on screen and only the code is lit. The values are examples;
  * the phone shows the live ones. */
@@ -686,6 +706,7 @@ static void build_psn(void) {
     lv_obj_t *cap = ctl_label(R.aside[REG_PSN], FONT_CAPTION, COL_SUBTLE, "Scan with your phone's camera");
     lv_obj_align(cap, LV_ALIGN_CENTER, 0, s / 2 + 10);
 }
+#endif
 
 /* ----- the consoles found ----- */
 
@@ -818,7 +839,11 @@ static void start_async(void *unused) {
         addr_text(addr, sizeof(addr));
         app_reg_submit_pin(addr, R.pin_txt, R.ps5, R.account);
     } else if (R.step == REG_LINKING) {
+#ifdef HOTARU_HAVE_CORE
+        app_reg_begin_qr();
+#else
         app_reg_submit_psn_code(lv_textarea_get_text(R.code_ta), true);
+#endif
     }
     ui_register_refresh();
 }
@@ -866,10 +891,15 @@ static void enter(reg_step_t s) {
             R.focus = 0;
             lv_label_set_text(R.psn_msg, R.err[0] && R.method == BY_PSN ? R.err : "");
             break;
-        case REG_LINKING:
-            lv_label_set_text(R.link_status, "Getting your PSN account and the consoles on it.");
+        case REG_LINKING: lv_label_set_text(R.link_status, "Getting your PSN account and the consoles on it.");
+#ifdef HOTARU_HAVE_CORE
+            lv_label_set_text(R.link_pct, "");
+            R.qr_url[0] = 0;
+            lv_obj_clean(R.qr_card);
+#else
             lv_label_set_text(R.link_pct, "0%");
             lv_arc_set_value(R.link_ring, 0);
+#endif
             lv_async_call(start_async, NULL);
             break;
         case REG_FOUND:
@@ -934,9 +964,13 @@ static void paint(void) {
             for (int i = 0; i < 2; i++) ctl_button_focus(R.done_btn[i], i == R.focus);
             break;
         case REG_PSN:
+#ifdef HOTARU_HAVE_CORE
+            ctl_button_focus(R.link_btn, true);
+#else
             ctl_field_focus(R.code_ta, R.focus == 0, R.kb_open);
             ctl_button_focus(R.link_btn, R.focus == 1);
             lv_obj_set_style_opa(R.link_btn, lv_textarea_get_text(R.code_ta)[0] ? LV_OPA_COVER : LV_OPA_50, 0);
+#endif
             break;
         case REG_FOUND: ctl_button_focus(R.found_done, true); break;
         default: break;
@@ -1090,6 +1124,9 @@ void ui_register_key(uint32_t k) {
             }
             break;
         case REG_PSN:
+#ifdef HOTARU_HAVE_CORE
+            if (k == LV_KEY_ENTER) go(REG_LINKING, 1);
+#else
             if (R.focus == 0) {
                 field_key(k, R.code_ta, 0);
                 return;
@@ -1103,6 +1140,7 @@ void ui_register_key(uint32_t k) {
                 ctl_shake(R.link_btn);
                 R.focus = 0;
             }
+#endif
             break;
         case REG_FOUND:
             if (k == LV_KEY_ENTER) {
@@ -1179,9 +1217,20 @@ void ui_register_refresh(void) {
         }
     } else if (R.step == REG_LINKING) {
         if (s == APP_REG_RUNNING) {
+#ifdef HOTARU_HAVE_CORE
+            const char *url = app_reg_psn_url();
+            if (strcmp(url, R.qr_url)) {
+                snprintf(R.qr_url, sizeof(R.qr_url), "%s", url);
+                lv_obj_clean(R.qr_card);
+                if (*url) lv_obj_center(ui_qr(R.qr_card, url, 426));
+            }
+            lv_label_set_text(R.link_pct, app_reg_psn_user_code());
+            lv_label_set_text(R.link_status, *url ? "Scan with your phone and approve the sign-in." : app_reg_status());
+#else
             ctl_ring_set(R.link_ring, app_reg_progress());
             lv_label_set_text_fmt(R.link_pct, "%d%%", app_reg_progress());
             if (app_reg_status()[0]) lv_label_set_text(R.link_status, app_reg_status());
+#endif
         } else if (s == APP_REG_SUCCESS) {
             R.started = false;
             if (app_psn_linked_account() >= 0) R.account = app_psn_linked_account();
@@ -1192,7 +1241,11 @@ void ui_register_refresh(void) {
             snprintf(R.err, sizeof(R.err), "%s", app_reg_error());
             go(REG_PSN, -1);
             lv_label_set_text(R.psn_msg, R.err);
+#ifdef HOTARU_HAVE_CORE
+            ctl_shake(R.link_btn);
+#else
             ctl_shake(R.code_ta);
+#endif
         }
     }
 }
@@ -1302,7 +1355,11 @@ const char *ui_register_text(void) {
     switch (R.step) {
         case REG_ADDR: addr_text(buf, sizeof(buf)); return buf;
         case REG_PIN: return R.pin_txt;
+#ifdef HOTARU_HAVE_CORE
+        case REG_PSN: return "";
+#else
         case REG_PSN: return lv_textarea_get_text(R.code_ta);
+#endif
         case REG_ACCOUNT: return lv_textarea_get_text(R.acc_ta);
         default: return "";
     }

@@ -501,7 +501,7 @@ static bool fall_back_to_psn(const char *why) {
     const config_psn_t *psn = psn_entry ? entry_account(psn_entry) : NULL;
     config_host_t ch;
     if (!h || !h->psn || !g_conn_cfg.addr[0] || g_conn_fallback || !psn ||
-        (!psn->access_token[0] && !psn->refresh_token[0]) || !route_entry_for(g_conn_host, ROUTE_PSN, &ch))
+        !app_psn_account_linked(config_psn_find(psn->account_id)) || !route_entry_for(g_conn_host, ROUTE_PSN, &ch))
         return false;
     log_event(LOG_WARN, "NET", "%s %s: trying over PSN", h->name, why);
     if (!session_start(&ch, &config_get()->stream)) return false;
@@ -860,8 +860,10 @@ static void reg_devices(const session_reg_event_t *ev) {
  * avatar: once per sign-in and once per Refresh consoles, whatever the list holds */
 static bool psn_list_consoles(const uint8_t account_id[8]) {
     if (!session_psn_fetch_devices(account_id)) return false;
+#ifndef HOTARU_HAVE_CORE
     const config_psn_t *p = config_psn_at(config_psn_find(account_id));
     if (p) avatar_fetch(p->account_id, p->access_token);
+#endif
     return true;
 }
 
@@ -901,7 +903,10 @@ static void reg_event(const session_reg_event_t *ev) {
             reg_running("Looking for your consoles");
             break;
         }
-        case REG_EV_PSN_DEVICES: reg_devices(ev); break;
+        case REG_EV_PSN_DEVICES:
+            if (ev->psn.access_token[0]) avatar_fetch(ev->account_id, ev->psn.access_token);
+            reg_devices(ev);
+            break;
         case REG_EV_SUCCESS: reg_success(&ev->host); break;
         case REG_EV_FAILED: reg_fail(ev->reason[0] ? ev->reason : "The console did not accept the registration"); break;
         case REG_EV_CANCELED: reg_fail("The registration was canceled"); break;
@@ -962,7 +967,11 @@ const char *app_psn_account_name(int account) {
 
 bool app_psn_account_linked(int account) {
     const config_psn_t *p = config_psn_at(account);
+#ifdef HOTARU_HAVE_CORE
+    return p && p->linked && session_psn_linked(p->account_id);
+#else
     return p && p->linked && (p->access_token[0] || p->refresh_token[0]);
+#endif
 }
 
 int app_psn_linked_account(void) { return config_psn_find(g_reg.linked_id); }
@@ -1046,7 +1055,7 @@ void app_psn_refresh(int account) {
         reg_fail("That PSN account is not signed in");
         return;
     }
-    if (!p->access_token[0]) {
+    if (!app_psn_account_linked(account)) {
         reg_fail("Sign in to PSN to list your consoles");
         return;
     }
@@ -1072,6 +1081,9 @@ bool app_psn_sign_out(int account) {
     if (g_reg.state == APP_REG_RUNNING && !memcmp(g_reg.account_id, id, sizeof(id))) app_reg_cancel();
     char name[32];
     snprintf(name, sizeof(name), "%s", app_psn_account_name(account));
+#ifdef HOTARU_HAVE_CORE
+    if (!session_psn_forget(id)) return false;
+#endif
     config_psn_remove(account);
     avatar_forget(id);
     config_save();
@@ -1082,7 +1094,19 @@ bool app_psn_sign_out(int account) {
     return true;
 }
 
-/* accepts the bare code or the whole redirect URL (its code= parameter) */
+#ifdef HOTARU_HAVE_CORE
+void app_reg_begin_qr(void) {
+    if (!reg_begin(APP_REG_METHOD_PSN, true, -1)) return;
+    if (!session_reg_begin_qr()) {
+        reg_fail("Could not start the sign-in");
+        return;
+    }
+    g_reg.linking = g_reg.via_code = true;
+    reg_running("Preparing a PlayStation sign-in code");
+}
+
+const char *app_reg_psn_user_code(void) { return session_reg_psn_user_code(); }
+#else
 void app_reg_submit_psn_code(const char *code, bool ps5) {
     if (!reg_begin(APP_REG_METHOD_PSN, ps5, -1)) return;
     char in[SESSION_PSN_CODE_MAX + 1], c[SESSION_PSN_CODE_MAX + 1];
@@ -1103,6 +1127,7 @@ void app_reg_submit_psn_code(const char *code, bool ps5) {
     log_event(LOG_INFO, "REG", "Linking the PSN account");
     reg_running("Signing in to PSN");
 }
+#endif
 
 void app_reg_cancel(void) {
     if (g_reg.state == APP_REG_RUNNING) {
@@ -1119,7 +1144,7 @@ void app_reg_cancel(void) {
 
 /* ---------- main loop ---------- */
 
-/* one queued session event -> app state; the same mapping the real libchiaki backend feeds */
+/* one queued session event -> app state; the same mapping the real Core backend feeds */
 static void session_ev(const session_event_t *ev) {
     switch (ev->type) {
         case SESSION_EV_PROGRESS:
@@ -1234,7 +1259,7 @@ void app_tick(void) {
                 sp.accel_z = ip.accel_z;
                 session_set_pad(&sp);
                 g_pad_live = true;
-            } else if (g_pad_live) { /* the pad went: libchiaki resends the last state, so release all of it */
+            } else if (g_pad_live) { /* the pad went: Core resends the last state, so release all of it */
                 log_msg("stream: the pad went, sent released");
                 session_pad_t idle = { 0 };
                 session_set_pad(&idle);
