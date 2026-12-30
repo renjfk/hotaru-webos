@@ -10,11 +10,15 @@ double pacer_schedule(pacer_t *p, double arrival_ms, double interval_ms, double 
         p->next_ms = arrival_ms + max_ms;
     } else {
         p->next_ms += interval_ms + p->adjust_ms;
-        if (p->next_ms < arrival_ms) { /* a stall longer than the delay: start over with all of it */
+        if (p->next_ms + interval_ms <= arrival_ms) { /* a full frame late: rebuild the buffer */
             p->next_ms = arrival_ms + max_ms;
             p->adjust_ms = 0;
             p->win_ms = 0;
             p->restarts++;
+        } else if (p->next_ms < arrival_ms) {
+            /* Still in this frame's slot. Play it now and stop spending lead we no longer have. */
+            p->next_ms = arrival_ms;
+            if (p->adjust_ms < 0) p->adjust_ms = 0;
         } else if (p->next_ms > arrival_ms + max_ms) { /* never hold a frame longer than asked */
             p->next_ms = arrival_ms + max_ms;
         }

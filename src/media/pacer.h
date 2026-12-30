@@ -7,9 +7,9 @@
  *
  * The delay adapts down to what the stalls need: every PACER_WINDOW_MS it looks at the
  * smallest lead it had (how early the most delayed frame still arrived) and plays up to 2%
- * fast or slow until that lead is PACER_MARGIN_MS. A frame that arrives after its slot (a
- * longer stall) restarts the cadence with the full max_ms delay. Pure logic, no clock of its
- * own: times are in whatever millisecond clock the caller passes.
+ * fast or slow until that lead is PACER_MARGIN_MS. A frame less than one interval late plays
+ * immediately, with the next frame due one interval later. A longer stall restarts the cadence
+ * with the full max_ms delay. Times are in whatever millisecond clock the caller passes.
  */
 #ifndef HOTARU_PACER_H
 #define HOTARU_PACER_H
@@ -24,7 +24,7 @@ typedef struct {
     double win_min;    /* smallest lead in the current window */
     double win_ms;     /* window length so far, in frame intervals */
     double delay_ms;   /* the delay the pacer currently adds (smoothed lead) */
-    unsigned restarts; /* frames that arrived after their slot */
+    unsigned restarts; /* frames that arrived at least one interval late */
 } pacer_t;
 
 void pacer_reset(pacer_t *p);

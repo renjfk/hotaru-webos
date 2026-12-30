@@ -940,8 +940,16 @@ static void test_pacer(void) {
            "smoothing plays a stalling 60 fps stream at an even cadence");
     expect(p.delay_ms > 115 && p.delay_ms < 160, "smoothing shrinks its delay to about the stall");
     unsigned before = p.restarts;
-    pacer_schedule(&p, prev + 400, T, 200); /* a stall longer than the delay */
-    expect(p.restarts == before + 1, "a stall longer than the delay restarts the cadence");
+    /* A 136 ms Wi-Fi pause instead of 115 ms puts the first frame just past its slot. */
+    double burst = 60000 + 136;
+    double first = pacer_schedule(&p, burst, T, 200);
+    double second = pacer_schedule(&p, burst, T, 200);
+    expect(first == burst && p.restarts == before, "a slightly late frame plays without refilling the buffer");
+    expect(second - first > T * 0.95 && second - first < T * 1.05, "the next frame in the burst keeps its own slot");
+    before = p.restarts;
+    double late = second + 400;
+    expect(pacer_schedule(&p, late, T, 200) == late + 200 && p.restarts == before + 1,
+           "a long stall restarts the cadence with the full delay");
 }
 
 static const unsigned char k_avatar_png[] = {
